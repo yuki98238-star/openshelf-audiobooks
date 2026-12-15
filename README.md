@@ -4,7 +4,7 @@
 
 **A free, open-source desktop player for public-domain audiobooks.** Search the catalog, listen chapter by chapter, or download a book to take it offline. No OpenShelf account or subscription is required.
 
-[Download OpenShelf](https://github.com/yuki98238-star/openshelf-audiobooks/releases/latest) · [Keyboard shortcuts](#keyboard-shortcuts) · [Build from source](#build-from-source) · [Report a problem](https://github.com/yuki98238-star/openshelf-audiobooks/issues)
+[Download OpenShelf](https://github.com/yuki98238-star/openshelf-audiobooks/releases/latest) · [Screenshots](#screenshots) · [Keyboard shortcuts](#keyboard-shortcuts) · [Build from source](#build-from-source) · [Report a problem](https://github.com/yuki98238-star/openshelf-audiobooks/issues)
 
 ![OpenShelf home with a Resume button for the current chapter, a shelf of LibriVox recordings, genre browsing and playback controls.](docs/images/home.png)
 
@@ -67,15 +67,35 @@ If FUSE cannot mount the AppImage, run it in extraction mode.
 ./OpenShelf-Audiobooks-0.2.0-x86_64.AppImage --appimage-extract-and-run
 ```
 
-## Listening
+## Screenshots
 
-- Search by title, author, genre, or keyword. Different readings of the same work keep their edition names.
-- Save books to **My books**, open a chapter list from the player, and resume at the saved position.
-- Set playback speed and a sleep timer. Add bookmarks to find a passage again.
-- Download a book for travel. Switch to offline mode to play completed downloads without fetching a stream.
-- Correct a title or author and choose your own cover. Edits stay on your computer and can be reset.
+These screenshots were captured in the Linux desktop app. Select an image to see it at full size.
 
-### Keyboard shortcuts
+### Browse by genre
+
+Open **Discover** to explore a genre. The player stays visible while you browse, so you can pause or skip back without leaving the page.
+
+![Discover shows nine illustrated genres, including Mystery, Science fiction and Poetry, with playback controls along the bottom.](docs/images/discover.png)
+
+### Find a reading
+
+Search by keyword or narrow the results by title, author and genre. A search for Jane Austen shows several readings of the same novel with different covers and running times.
+
+![Search results for Jane Austen show four versions of Pride and Prejudice, alongside other novels and their running times.](docs/images/search.png)
+
+### Choose a book
+
+Open a cover to see the narrators, language, running time and chapter list. **Play** starts the recording, **Save to library** adds it to My books, and **Download** saves all its chapters for offline listening.
+
+![The Pride and Prejudice details page shows the readers, a 13 hour 6 minute duration, 37 chapters, and Play, Save to library and Download controls.](docs/images/book-details.png)
+
+### Listen by chapter
+
+Select the current book in the bottom bar to open **Now playing**. Choose a chapter or resume at the saved position. Use the player to change the speed, set a sleep timer and bookmark a passage.
+
+![Now playing with the cover on the left and seven chapters on the right. The current chapter is highlighted and playback controls stay visible.](docs/images/chapters.png)
+
+## Keyboard shortcuts
 
 | Shortcut | Action |
 | --- | --- |
@@ -85,15 +105,13 @@ If FUSE cannot mount the AppImage, run it in extraction mode.
 | Right arrow | Go forward 30 seconds |
 | Alt + Left or Right | Navigate back or forward |
 
-Select the current book in the bottom bar to open **Now playing**. The chapter list highlights where you left off.
-
-![Now playing with the cover on the left and seven chapters on the right. The current chapter is highlighted and playback controls stay visible.](docs/images/chapters.png)
-
 ## Your library and privacy
 
 OpenShelf keeps listening positions, saved books, preferences, bookmarks, downloads, and artwork on this device. Search terms and requests for books, covers, and audio go to the providers. There is no OpenShelf cloud service. Close the player before copying its data folder for a backup. **Settings** shows the location.
 
-Native packages keep the original internal identifier `org.folio.audiobooks` so upgrades can open existing libraries. The Flatpak uses separate sandbox storage. The app displays LibriVox artwork when available, then looks for a cover on the exact Archive item. If neither has an image, a typeset cover displays the book’s title and author.
+Native packages keep the original internal identifier `org.folio.audiobooks` so upgrades can open existing libraries. The Flatpak uses separate sandbox storage.
+
+OpenShelf displays LibriVox artwork when available, then looks for a cover on the exact Archive item. If neither has an image, a typeset cover displays the book’s title and author. You can correct a title or author and choose your own cover. Edits stay on your computer and can be reset.
 
 ## Build from source
 
