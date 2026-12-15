@@ -24,6 +24,11 @@ All the books and recordings in the LibriVox catalog are in the **public domain 
 
 ## Get OpenShelf
 
+> [!IMPORTANT]
+> I was only able to test OpenShelf live on **Fedora Linux**. I don’t have access to a Windows PC or a Mac.
+>
+> **Audio playback is untested and unverified on Windows and macOS.** [Automated checks](docs/native-validation.md) confirmed that OpenShelf launches on Windows and an Intel Mac. Those checks did not test streaming or offline playback.
+
 Choose one package from the [latest release](https://github.com/yuki98238-star/openshelf-audiobooks/releases/latest). The release includes SHA-256 checksums for verifying your download.
 
 | Platform | Package | Installation |
