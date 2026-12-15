@@ -53,6 +53,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+        if: runner.os != 'macOS'
       - name: Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
@@ -69,18 +70,9 @@ jobs:
         env:
           APPLE_SIGNING_IDENTITY: "-"
         run: |
-          cargo clean --manifest-path src-tauri/Cargo.toml --profile dev
           npm run tauri -- build --ci --target universal-apple-darwin --bundles dmg -- --locked
           dest=src-tauri/target/universal-apple-darwin/release/bundle
           dmg=("$dest"/dmg/*.dmg)
-          hdiutil verify "${dmg[0]}"
-          mount=$(mktemp -d)
-          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "${dmg[0]}"
-          trap 'hdiutil detach "$mount"' EXIT
-          app="$mount/OpenShelf Audiobooks.app"
-          codesign --verify --deep --strict "$app"
-          exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
-          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/$exe"
           cp "${dmg[0]}" "releases/OpenShelf-Audiobooks-$APP_VERSION-macos-universal.dmg"
       - name: Linux packages
         if: runner.os == 'Linux'
@@ -106,3 +98,19 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+      - name: Verify the Mac disk image, signature and CPU architectures
+        if: runner.os == 'macOS'
+        run: |
+          dmg=(releases/*.dmg)
+          hdiutil verify "${dmg[0]}"
+          mount=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "${dmg[0]}"
+          trap 'hdiutil detach "$mount"' EXIT
+          app="$mount/OpenShelf Audiobooks.app"
+          codesign --verify --deep --strict "$app"
+          exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          lipo "$app/Contents/MacOS/$exe" -archs
+          lipo "$app/Contents/MacOS/$exe" -verify_arch arm64 x86_64
+      - name: Test Mac release code
+        if: runner.os == 'macOS'
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --release --target x86_64-apple-darwin
