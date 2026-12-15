@@ -1,0 +1,107 @@
+name: Desktop packages
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Build ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x64
+            os: windows-latest
+          - platform: macos-universal
+            os: macos-latest
+          - platform: linux-x86_64
+            os: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Check release versions
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          test "$version" = "$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          grep -Fx "version = \"$version\"" src-tauri/Cargo.toml
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "v$version"; fi
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+          mkdir -p releases
+      - name: Set up Rust
+        shell: bash
+        run: |
+          rustup default stable
+          if [[ "$RUNNER_OS" == macOS ]]; then rustup target add aarch64-apple-darwin x86_64-apple-darwin; fi
+      - name: Install Linux libraries and audio codecs
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev libayatana-appindicator3-dev \
+            librsvg2-dev patchelf libfuse2t64 rpm libgdk-pixbuf-2.0-bin gstreamer1.0-tools \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio gstreamer1.0-alsa
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+      - name: Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          npm run tauri -- build --ci --bundles nsis -- --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = @(Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe)
+          if ($exe.Count -ne 1) { throw 'Expected one installer' }
+          $bytes = [System.IO.File]::ReadAllBytes($exe[0].FullName)
+          if ($bytes[0] -ne 77 -or $bytes[1] -ne 90) { throw 'Invalid installer header' }
+          Copy-Item $exe[0].FullName "releases/OpenShelf-Audiobooks-$env:APP_VERSION-windows-x64-setup.exe"
+      - name: Universal macOS disk image
+        if: runner.os == 'macOS'
+        env:
+          APPLE_SIGNING_IDENTITY: "-"
+        run: |
+          npm run tauri -- build --ci --target universal-apple-darwin --bundles dmg -- --locked
+          dest=src-tauri/target/universal-apple-darwin/release/bundle
+          dmg=("$dest"/dmg/*.dmg)
+          hdiutil verify "${dmg[0]}"
+          mount=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "${dmg[0]}"
+          trap 'hdiutil detach "$mount"' EXIT
+          app="$mount/OpenShelf Audiobooks.app"
+          codesign --verify --deep --strict "$app"
+          exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/$exe"
+          cp "${dmg[0]}" "releases/OpenShelf-Audiobooks-$APP_VERSION-macos-universal.dmg"
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          npm run tauri -- build --ci --bundles deb,rpm -- --locked
+          scripts/build-appimage.sh
+          dest=src-tauri/target/release/bundle
+          cp "$dest"/deb/*.deb "releases/openshelf-audiobooks_${APP_VERSION}_amd64.deb"
+          cp "$dest"/rpm/*.rpm "releases/openshelf-audiobooks-$APP_VERSION-1.x86_64.rpm"
+          cp "$dest"/appimage/*.AppImage "releases/OpenShelf-Audiobooks-$APP_VERSION-x86_64.AppImage"
+          dpkg-deb --info releases/*.deb
+          rpm --checksig --nosignature releases/*.rpm
+          releases/*.AppImage --appimage-extract >/dev/null
+          test -x squashfs-root/usr/bin/openshelf-audiobooks
+          test -f squashfs-root/usr/lib/gstreamer-1.0/libgstmpg123.so
+          test -x squashfs-root/usr/lib/gstreamer1.0/gstreamer-1.0/gst-plugin-scanner
+      - uses: actions/upload-artifact@v7
+        with:
+          name: openshelf-${{ matrix.platform }}
+          path: releases/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

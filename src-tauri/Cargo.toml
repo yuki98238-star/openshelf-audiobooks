@@ -1,0 +1,41 @@
+[package]
+name = "openshelf-audiobooks"
+version = "0.2.0"
+description = "OpenShelf Audiobooks for LibriVox and Internet Archive"
+authors = ["Yuki"]
+license = "MIT"
+repository = "https://github.com/yuki98238-star/openshelf-audiobooks"
+edition = "2021"
+rust-version = "1.90"
+default-run = "openshelf-audiobooks"
+
+[lib]
+name = "openshelf_audiobooks_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.6", features = [] }
+
+[dependencies]
+tauri = { version = "~2.12", features = ["protocol-asset"] }
+tauri-plugin-fs = "2.5"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "query", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+quick-xml = { version = "0.42", features = ["serialize", "escape-html"] }
+governor = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util", "net"] }
+tokio-util = { version = "0.7", features = ["rt", "io"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+httpdate = "1"
+thiserror = "2"
+sha2 = "0.10"
+
+[dev-dependencies]
+tempfile = "3"
+wiremock = "0.6"
+
+[target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
+tauri-plugin-single-instance = "2.4.4"

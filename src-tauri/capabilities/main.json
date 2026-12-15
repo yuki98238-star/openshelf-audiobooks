@@ -1,0 +1,30 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "OpenShelf desktop window",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-close",
+    "core:window:allow-destroy",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-start-dragging",
+    "allow-bootstrap",
+    "allow-search-catalog",
+    "allow-get-book",
+    "allow-get-cover",
+    "allow-save-book",
+    "allow-update-progress",
+    "allow-set-preferences",
+    "allow-start-download",
+    "allow-cancel-download",
+    "allow-delete-download",
+    "allow-get-downloads",
+    "allow-prepare-track",
+    "allow-edit-book",
+    "allow-set-cover",
+    "allow-set-bookmark",
+    "allow-remove-bookmark"
+  ]
+}
