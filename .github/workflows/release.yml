@@ -16,7 +16,7 @@ permissions:
 jobs:
   package:
     name: Build ${{ matrix.platform }}
-    runs-on: ${{ matrix.platform == 'macos-universal' && 'macos-latest' || matrix.platform == 'windows-x64' && 'windows-latest' || 'ubuntu-24.04' }}
+    runs-on: ${{ matrix.platform == 'macos-universal' && 'macos-15-intel' || matrix.platform == 'windows-x64' && 'windows-latest' || 'ubuntu-24.04' }}
     timeout-minutes: 65
     strategy:
       fail-fast: false
@@ -71,6 +71,7 @@ jobs:
         env:
           APPLE_SIGNING_IDENTITY: "-"
         run: |
+          cargo clean --manifest-path src-tauri/Cargo.toml --profile dev
           npm run tauri -- build --ci --target universal-apple-darwin --bundles dmg -- --locked
           dest=src-tauri/target/universal-apple-darwin/release/bundle
           dmg=("$dest"/dmg/*.dmg)
