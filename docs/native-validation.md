@@ -14,6 +14,12 @@ These checks ran on 15 December 2026. The [download page](https://github.com/yuk
 
 The [x64 NSIS installer](https://github.com/yuki98238-star/openshelf-audiobooks/actions/runs/49563168066/job/152608173542) was checked with 7-Zip. Its payload is an AMD64 GUI executable. A [fresh Windows runner](https://github.com/yuki98238-star/openshelf-audiobooks/actions/runs/49566894761) installed it, opened a responsive OpenShelf Audiobooks window, requested close and confirmed a successful exit. Installer and installed executable hashes matched the separately inspected files. Playback was not tested on Windows.
 
+## macOS
+
+The [Mac build](https://github.com/yuki98238-star/openshelf-audiobooks/actions/runs/49569641378) produced a universal DMG. The disk image passed `hdiutil verify`. The app passed strict ad hoc signature verification. Both Apple’s `lipo` and a separate inspection with LLVM found x86-64 and arm64 code. The app’s property list reports OpenShelf Audiobooks 0.2.0, with macOS 12.0 as the minimum system version.
+
+A [fresh Intel Mac runner](https://github.com/yuki98238-star/openshelf-audiobooks/actions/runs/49572678266) verified the DMG digest, copied the application out of the mounted disk image, and confirmed through AppKit that OpenShelf finished launching. The application was not tested on Apple silicon hardware. Mac playback and the Gatekeeper experience after a browser download were not tested.
+
 ## Source checks
 
 All 11 Rust tests and five JavaScript tests passed. Rustfmt, Clippy with warnings denied, Prettier and the production Vite build passed. See [contributing](../CONTRIBUTING.md) for commands.
