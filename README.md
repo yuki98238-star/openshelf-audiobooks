@@ -6,13 +6,15 @@
 
 [Download OpenShelf](https://github.com/yuki98238-star/openshelf-audiobooks/releases/latest) · [Keyboard shortcuts](#keyboard-shortcuts) · [Build from source](#build-from-source) · [Report a problem](https://github.com/yuki98238-star/openshelf-audiobooks/issues)
 
+![OpenShelf home with a Resume button for the current chapter, a shelf of LibriVox recordings, genre browsing and playback controls.](docs/images/home.png)
+
 ## Why I made OpenShelf
 
 I’m visually impaired and physically disabled. I wanted a free, open-source way to listen to books on my computer. When I sit down to listen, I want to find my book, pick up where I left off, and control playback from the keyboard. That’s why I made OpenShelf.
 
 I’m the software architect behind the app. All audiobooks and recordings come through [LibriVox](https://librivox.org/) and the [Internet Archive](https://archive.org/details/librivoxaudio). I don’t host the recordings or control which books, languages, readings, or editions are available. I’m grateful to the volunteers who record and catalog these books and to the Internet Archive for making them available.
 
-LibriVox publishes [the texts it records and the recordings themselves in the public domain in the United States](https://librivox.org/pages/public-domain/). Copyright terms can differ elsewhere. If you live outside the US, check the status of a work in your country before downloading or sharing it.
+All the books and recordings in the LibriVox catalog are in the **public domain in the United States**. Copyright terms can differ elsewhere. See [LibriVox’s public-domain statement](https://librivox.org/pages/public-domain/) and check the status of a work in your country before downloading or sharing it.
 
 ## Get OpenShelf
 
@@ -20,31 +22,49 @@ Choose one package from the [latest release](https://github.com/yuki98238-star/o
 
 | Platform | Package | Installation |
 | --- | --- | --- |
-| Fedora Linux, x86-64 | RPM | Open the RPM in Discover or use DNF. |
-| Debian 13 or later, amd64 | DEB | Open the DEB in your package manager or use APT. |
-| Linux with Flatpak, x86-64 | Flatpak | Install the single-file bundle. This version keeps its own library. |
-| Linux, x86-64 | AppImage | Mark the file executable and run it directly. |
-| Windows, x64 | EXE | Run the setup program. OpenShelf uses WebView2. |
-| macOS 12 or later, Intel and Apple silicon | Universal DMG | Open the disk image and drag OpenShelf Audiobooks to Applications. |
+| Fedora Linux, x86-64 | [RPM](https://github.com/yuki98238-star/openshelf-audiobooks/releases/download/v0.2.0/openshelf-audiobooks-0.2.0-1.x86_64.rpm) | Open the RPM in Discover or use DNF. |
+| Debian 13 or later, amd64 | [DEB](https://github.com/yuki98238-star/openshelf-audiobooks/releases/download/v0.2.0/openshelf-audiobooks_0.2.0_amd64.deb) | Open the DEB in your package manager or use APT. |
+| Linux with Flatpak, x86-64 | [Flatpak](https://github.com/yuki98238-star/openshelf-audiobooks/releases/download/v0.2.0/OpenShelf-Audiobooks-0.2.0-x86_64.flatpak) | Install the single-file bundle. It uses GNOME 50 and keeps its own library. |
+| Linux with glibc 2.39 or newer, x86-64 | [AppImage](https://github.com/yuki98238-star/openshelf-audiobooks/releases/download/v0.2.0/OpenShelf-Audiobooks-0.2.0-x86_64.AppImage) | Mark the file executable and run it directly. Requires X11 or XWayland. |
+| Windows, x64 | [EXE](https://github.com/yuki98238-star/openshelf-audiobooks/releases/download/v0.2.0/OpenShelf-Audiobooks-0.2.0-windows-x64-setup.exe) | Run the setup program. OpenShelf uses WebView2. |
+| macOS 12 or later, Intel and Apple silicon | [Universal DMG](https://github.com/yuki98238-star/openshelf-audiobooks/releases/download/v0.2.0/OpenShelf-Audiobooks-0.2.0-macos-universal.dmg) | Open the disk image and drag OpenShelf Audiobooks to Applications. |
 
-The Windows installer and Linux packages are unsigned. The Mac build uses an [ad hoc signature](https://v2.tauri.app/distribute/sign/macos/) and is not notarized. Your system may show a warning or block installation. Only use files you trust.
+The Windows installer and Linux packages are unsigned. The Mac build uses an [ad hoc signature](https://v2.tauri.app/distribute/sign/macos/) and is not notarized. Your system may show a warning or block installation. Only use files you trust. [Verify your download](docs/packaging.md#verify-a-download) against the release checksums.
 
-From the directory containing your download, run the command for your Linux package.
+### Linux installation
+
+From the directory containing your download, run **only the commands for your package**. Close older copies of OpenShelf first.
+
+**Fedora**
 
 ```sh
-# Fedora
 sudo dnf install ./openshelf-audiobooks-0.2.0-1.x86_64.rpm
+```
 
-# Debian
+**Debian**
+
+```sh
 sudo apt install ./openshelf-audiobooks_0.2.0_amd64.deb
+```
 
-# Flatpak
+**Flatpak**
+
+```sh
 flatpak install --user ./OpenShelf-Audiobooks-0.2.0-x86_64.flatpak
 flatpak run io.github.yuki98238_star.OpenShelf
+```
 
-# AppImage
+**AppImage**
+
+```sh
 chmod +x OpenShelf-Audiobooks-0.2.0-x86_64.AppImage
 ./OpenShelf-Audiobooks-0.2.0-x86_64.AppImage
+```
+
+If FUSE cannot mount the AppImage, run it in extraction mode.
+
+```sh
+./OpenShelf-Audiobooks-0.2.0-x86_64.AppImage --appimage-extract-and-run
 ```
 
 ## Listening
@@ -52,7 +72,7 @@ chmod +x OpenShelf-Audiobooks-0.2.0-x86_64.AppImage
 - Search by title, author, genre, or keyword. Different readings of the same work keep their edition names.
 - Save books to **My books**, open a chapter list from the player, and resume at the saved position.
 - Set playback speed and a sleep timer. Add bookmarks to find a passage again.
-- Download chapters for travel. Switch to offline mode to play completed downloads without fetching a stream.
+- Download a book for travel. Switch to offline mode to play completed downloads without fetching a stream.
 - Correct a title or author and choose your own cover. Edits stay on your computer and can be reset.
 
 ### Keyboard shortcuts
@@ -64,6 +84,10 @@ chmod +x OpenShelf-Audiobooks-0.2.0-x86_64.AppImage
 | Left arrow | Go back 15 seconds |
 | Right arrow | Go forward 30 seconds |
 | Alt + Left or Right | Navigate back or forward |
+
+Select the current book in the bottom bar to open **Now playing**. The chapter list highlights where you left off.
+
+![Now playing with the cover on the left and seven chapters on the right. The current chapter is highlighted and playback controls stay visible.](docs/images/chapters.png)
 
 ## Your library and privacy
 
@@ -80,8 +104,10 @@ npm ci
 npm run tauri -- dev
 ```
 
-To build a native release, run `npm run tauri -- build --ci -- --locked`. See the [package workflow](.github/workflows/release.yml), [provider contracts](docs/api-contracts.md), and [test notes](docs/native-validation.md).
+See the [package build guide](docs/packaging.md) for the Fedora AppImage workaround, Flatpak export and native Windows and Mac commands. The [provider contracts](docs/api-contracts.md) describe metadata matching and network limits. The [test notes](docs/native-validation.md) explain which platforms and features were exercised.
+
+Accessibility feedback and contributions are welcome. See [how to contribute](CONTRIBUTING.md) or [report a security issue privately](SECURITY.md).
 
 ## License and credits
 
-OpenShelf’s code is available under the [MIT License](LICENSE). Third-party software, fonts, icons, and cover art retain their own terms. [Bundled notices](public/licenses/) include DM Sans, Lucide, and Tauri. The landscape and genre illustrations are original generated interface artwork. The software license does not change the public-domain status of LibriVox books and recordings.
+OpenShelf’s code is available under the [MIT License](LICENSE). Third-party software, fonts, icons, and cover art retain their own terms. [Bundled notices](public/licenses/) include DM Sans, Lucide, and Tauri. The [dependency notices archive](https://github.com/yuki98238-star/openshelf-audiobooks/releases/download/v0.2.0/OpenShelf-Audiobooks-0.2.0-notices.zip) includes Rust licenses and source links. The landscape and genre illustrations are original generated interface artwork. The software license does not change the public-domain status of LibriVox books and recordings.

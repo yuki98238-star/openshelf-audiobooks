@@ -7,8 +7,6 @@ on:
         type: choice
         options: [all, windows-x64, macos-universal, linux-x86_64]
         default: all
-  push:
-    tags: ["v*"]
 
 permissions:
   contents: read
@@ -21,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: ${{ fromJSON((!inputs.platform || inputs.platform == 'all') && '["windows-x64","macos-universal","linux-x86_64"]' || format('["{0}"]', inputs.platform)) }}
+        platform: ${{ fromJSON(inputs.platform == 'all' && '["windows-x64","macos-universal","linux-x86_64"]' || format('["{0}"]', inputs.platform)) }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -99,6 +97,8 @@ jobs:
           test -x squashfs-root/usr/bin/openshelf-audiobooks
           test -f squashfs-root/usr/lib/gstreamer-1.0/libgstmpg123.so
           test -x squashfs-root/usr/lib/gstreamer1.0/gstreamer-1.0/gst-plugin-scanner
+          test -z "$(find squashfs-root/usr/lib -name 'libwayland-*.so*' -print -quit)"
+          rpm -qpR releases/*.rpm | grep -Fx 'libc.so.6(GLIBC_2.39)(64bit)'
       - uses: actions/upload-artifact@v7
         with:
           name: openshelf-${{ matrix.platform }}
