@@ -49,3 +49,5 @@ if [[ -f "$plugins/libgstalsa.so" ]]; then cp "$plugins/libgstalsa.so" "$scratch
 cp "$scanner" "$scratch/helpers/"
 export GSTREAMER_PLUGINS_DIR="$scratch/plugins" GSTREAMER_HELPERS_DIR="$scratch/helpers"
 npm run tauri -- bundle --ci --bundles appimage "${config[@]}" "$@"
+
+scripts/finish-appimage.sh src-tauri/target/release/bundle/appimage/*.AppImage

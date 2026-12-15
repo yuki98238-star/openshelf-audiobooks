@@ -48,7 +48,11 @@
     ],
     "linux": {
       "rpm": {
-        "depends": ["gstreamer1-plugins-base", "gstreamer1-plugins-good", "glibc >= 2.39"],
+        "depends": [
+          "gstreamer1-plugins-base",
+          "gstreamer1-plugins-good",
+          "libc.so.6(GLIBC_2.39)(64bit)"
+        ],
         "desktopTemplate": "openshelf.desktop.hbs"
       },
       "deb": {

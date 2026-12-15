@@ -1,0 +1,94 @@
+name: Desktop launch check
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Desktop packages run ID from the main branch
+        type: string
+        required: true
+      platform:
+        description: Installer to test
+        type: choice
+        options: [windows-x64, macos-universal]
+        required: true
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ${{ inputs.platform == 'macos-universal' && 'macos-15-intel' || 'windows-latest' }}
+    timeout-minutes: 12
+    steps:
+      - name: Download the relevant native build
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ inputs.run }}
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          set -euo pipefail
+          [[ "$BUILD" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD" | python -c '
+          import json,sys
+          run = json.load(sys.stdin)
+          assert run["path"] == ".github/workflows/release.yml"
+          assert run["event"] == "workflow_dispatch" and run["head_branch"] == "main"
+          assert run["head_repository"]["id"] == run["repository"]["id"]
+          print("Testing", run["head_sha"])'
+          gh run download "$BUILD" --name "openshelf-$PLATFORM" --repo "$GITHUB_REPOSITORY" -D installer
+      - name: Install and open the Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = @(Get-ChildItem installer/*-setup.exe)
+          if ($setup.Count -ne 1) { throw 'Expected one Windows installer' }
+          Get-FileHash $setup[0].FullName
+          $dest = Join-Path $env:RUNNER_TEMP "OpenShelfTest"
+          $install = Start-Process -FilePath $setup[0].FullName -ArgumentList "/S", "/D=$dest" -PassThru -Wait
+          if ($install.ExitCode -ne 0) { throw "NSIS exit $($install.ExitCode)" }
+          $exe = Join-Path $dest "openshelf-audiobooks.exe"
+          Get-FileHash $exe
+          $app = Start-Process $exe -PassThru
+          try {
+            for ($i=0; $i -lt 45; $i++) {
+              Start-Sleep -Seconds 1
+              $app.Refresh()
+              if ($app.HasExited) { throw "Unexpected exit $($app.ExitCode)" }
+              if ($app.MainWindowHandle -ne 0 -and $app.Responding -and $app.MainWindowTitle -like "*OpenShelf*") { break }
+            }
+            if (!$app.Responding -or $app.MainWindowTitle -notlike "*OpenShelf*") { throw 'No responsive OpenShelf window' }
+            Write-Output "Responsive window $($app.MainWindowTitle)"
+            if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000)) { throw 'Window did not close' }
+            if ($app.ExitCode -ne 0) { throw "Application exit $($app.ExitCode)" }
+          } finally {
+            if (!$app.HasExited) { $app.Kill() }
+          }
+      - name: Verify and launch the Mac application
+        if: runner.os == 'macOS'
+        run: |
+          dmg=(installer/*.dmg)
+          shasum -a 256 "${dmg[0]}"
+          hdiutil verify "${dmg[0]}"
+          mount=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "${dmg[0]}"
+          app="$RUNNER_TEMP/OpenShelf Audiobooks.app"
+          ditto "$mount/OpenShelf Audiobooks.app" "$app"
+          hdiutil detach "$mount"
+          codesign --verify --strict --deep "$app"
+          exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/$exe"
+          "$app/Contents/MacOS/$exe" &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          sleep 10
+          kill -0 "$pid"
+          swift - "$pid" <<'SWIFT'
+          import AppKit
+          let pid = pid_t(CommandLine.arguments.last!)!
+          guard let application = NSRunningApplication(processIdentifier: pid),
+                application.isFinishedLaunching, !application.isTerminated else {
+              fatalError("OpenShelf failed to launch")
+          }
+          print("Application launched", application.localizedName ?? "")
+          SWIFT
