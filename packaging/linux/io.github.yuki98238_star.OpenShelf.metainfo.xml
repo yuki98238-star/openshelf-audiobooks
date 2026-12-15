@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.yuki98238_star.OpenShelf</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>OpenShelf Audiobooks</name>
+  <summary>Search, stream and download public-domain audiobooks</summary>
+  <developer id="io.github.yuki98238_star">
+    <name>Yuki</name>
+  </developer>
+  <description>
+    <p>Browse volunteer readings from LibriVox and the Internet Archive. Choose a recording, listen by chapter and return to the same position next time.</p>
+    <p>Save books to your library, add bookmarks, adjust playback speed and set a sleep timer. Download chapters to listen offline. Your listening history and library stay on your device.</p>
+  </description>
+  <launchable type="desktop-id">io.github.yuki98238_star.OpenShelf.desktop</launchable>
+  <provides><binary>openshelf-audiobooks</binary></provides>
+  <url type="homepage">https://github.com/yuki98238-star/openshelf-audiobooks</url>
+  <url type="bugtracker">https://github.com/yuki98238-star/openshelf-audiobooks/issues</url>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Audio</category>
+  </categories>
+  <releases>
+    <release version="0.2.0" date="2026-12-15">
+      <description><p>First public desktop release with chapter playback, bookmarks, cover art and offline listening.</p></description>
+    </release>
+  </releases>
+</component>

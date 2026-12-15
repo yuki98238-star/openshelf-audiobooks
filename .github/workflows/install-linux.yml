@@ -1,0 +1,78 @@
+name: Linux installation checks
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Draft or published release tag
+        type: string
+        required: true
+      rpm_sha256:
+        description: Expected SHA-256 of the Fedora build
+        type: string
+        required: true
+      deb_sha256:
+        description: Expected SHA-256 of the Debian build
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  install:
+    name: Install on ${{ matrix.system }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: Fedora 44
+            image: registry.fedoraproject.org/fedora:44
+            ext: rpm
+          - system: Debian 13
+            image: debian:13-slim
+            ext: deb
+    # GitHub restricts access to draft assets to repository writers.
+    # No checkout. Only gh's download step receives the token.
+    permissions:
+      contents: write
+    steps:
+      - name: Fetch and verify the installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          EXT: ${{ matrix.ext }}
+          EXPECTED: ${{ matrix.ext == 'rpm' && inputs.rpm_sha256 || inputs.deb_sha256 }}
+        shell: bash
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$EXPECTED" =~ ^[a-f0-9]{64}$ ]]
+          mkdir input
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "openshelf-audiobooks*.$EXT" --dir input
+          files=(input/*."$EXT")
+          test "${#files[@]}" -eq 1
+          mv "${files[0]}" "input/package.$EXT"
+          echo "$EXPECTED  input/package.$EXT" | sha256sum -c -
+      - name: Resolve dependencies and check the installed application
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker run -i --rm -v "$PWD/input:/packages:ro" "$IMAGE" bash -seu <<'CHECK'
+          if test -f /packages/package.deb; then
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update
+            apt-get -y install --no-install-recommends /packages/package.deb desktop-file-utils gstreamer1.0-tools
+            dpkg-query -W open-shelf-audiobooks
+          else
+            dnf install -y /packages/package.rpm desktop-file-utils gstreamer1
+            rpm -q open-shelf-audiobooks
+          fi
+          test -x /usr/bin/openshelf-audiobooks
+          desktop-file-validate "/usr/share/applications/OpenShelf Audiobooks.desktop"
+          ldd /usr/bin/openshelf-audiobooks > /tmp/dependencies
+          if grep 'not found' /tmp/dependencies; then exit 1; fi
+          for plugin in mpg123audiodec playbin audioconvert autoaudiosink; do
+            gst-inspect-1.0 "$plugin" >/dev/null
+            echo "Found $plugin"
+          done
+          CHECK
