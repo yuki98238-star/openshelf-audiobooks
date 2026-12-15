@@ -12,7 +12,13 @@
 
 I’m visually impaired and physically disabled. I wanted a free, open-source way to listen to books on my computer. When I sit down to listen, I want to find my book, pick up where I left off, and control playback from the keyboard. That’s why I made OpenShelf.
 
-I’m the software architect behind the app. All audiobooks and recordings come through [LibriVox](https://librivox.org/) and the [Internet Archive](https://archive.org/details/librivoxaudio). I don’t host the recordings or control which books, languages, readings, or editions are available. I’m grateful to the volunteers who record and catalog these books and to the Internet Archive for making them available.
+### How I built it
+
+**I used AI to write code for OpenShelf.** I’m the software architect, and I stayed involved at every stage, from deciding how the app should work and designing its architecture to guiding implementation, testing, and release. There was a human in the loop throughout development.
+
+### Where the books come from
+
+All audiobooks and recordings come through [LibriVox](https://librivox.org/) and the [Internet Archive](https://archive.org/details/librivoxaudio). I don’t host the recordings or control which books, languages, readings, or editions are available. I’m grateful to the volunteers who record and catalog these books and to the Internet Archive for making them available.
 
 All the books and recordings in the LibriVox catalog are in the **public domain in the United States**. Copyright terms can differ elsewhere. See [LibriVox’s public-domain statement](https://librivox.org/pages/public-domain/) and check the status of a work in your country before downloading or sharing it.
 
@@ -109,7 +115,7 @@ Select the current book in the bottom bar to open **Now playing**. Choose a chap
 
 OpenShelf keeps listening positions, saved books, preferences, bookmarks, downloads, and artwork on this device. Search terms and requests for books, covers, and audio go to the providers. There is no OpenShelf cloud service. Close the player before copying its data folder for a backup. **Settings** shows the location.
 
-Native packages keep the original internal identifier `org.folio.audiobooks` so upgrades can open existing libraries. The Flatpak uses separate sandbox storage.
+You may see `org.folio.audiobooks` in the name of the data folder. It’s an internal identifier from an earlier name for OpenShelf. Keeping it lets native upgrades find your existing library, downloads and bookmarks. OpenShelf Audiobooks is independent of other apps named Folio. The Flatpak uses separate sandbox storage.
 
 OpenShelf displays LibriVox artwork when available, then looks for a cover on the exact Archive item. If neither has an image, a typeset cover displays the book’s title and author. You can correct a title or author and choose your own cover. Edits stay on your computer and can be reset.
 
