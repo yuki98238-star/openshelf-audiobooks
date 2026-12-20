@@ -1,6 +1,6 @@
 {
   "name": "openshelf-audiobooks",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.1",
+    "@fontsource-variable/source-serif-4": "^5.3.2",
     "@tauri-apps/api": "2.12.5",
     "lucide": "^1.41.0"
   },

@@ -6,7 +6,7 @@
 
 [Download OpenShelf](https://github.com/yuki98238-star/openshelf-audiobooks/releases/latest) · [Screenshots](#screenshots) · [Keyboard shortcuts](#keyboard-shortcuts) · [Build from source](#build-from-source) · [Report a problem](https://github.com/yuki98238-star/openshelf-audiobooks/issues)
 
-![OpenShelf home with a Resume button for the current chapter, a shelf of LibriVox recordings, genre browsing and playback controls.](docs/images/home.png)
+![OpenShelf home with a Resume button for the current chapter, a shelf of LibriVox recordings, genre browsing and playback controls.](docs/images/desktop-home.png)
 
 ## Why I made OpenShelf
 
@@ -22,14 +22,28 @@ All audiobooks and recordings come through [LibriVox](https://librivox.org/) and
 
 All the books and recordings in the LibriVox catalog are in the **public domain in the United States**. Copyright terms can differ elsewhere. See [LibriVox’s public-domain statement](https://librivox.org/pages/public-domain/) and check the status of a work in your country before downloading or sharing it.
 
+## What’s new in 0.3.0
+
+Start with **Settings → Theme customization**. Give Obsidian Dark, Crisp Light and Warm Sepia their own accent colors. Adjust text size, switch title fonts, increase contrast, hide background scenery or reduce motion. These changes appear immediately and save locally.
+
+![Theme customization in Obsidian Dark with an iris accent, large text, serif titles and reduced motion.](docs/images/desktop-theme.png)
+
+- **Find a reading.** Search by title, author, genre, keyword, language or narrator. Choose [**Compare editions**](docs/images/desktop-editions.png) to see available solo, collaborative and dramatic readings. Reader credits vary by recording.
+- **Organize your books.** Create shelves, filter by listening status, add titles to Up Next and search your notes. Press **B** to save a passage. Edit the note and tags under **Bookmarks & Notes**, or export them to Markdown or JSON.
+- **Listen your way.** Set a different speed for a particular book, adjust each skip interval, or pause automatically at the end of the chapter. Voice clarity, loudness leveling and silence shortening are optional. Long quiet passages play at 3×. The audio files stay unchanged.
+- **Take a few chapters with you.** Choose **Select chapters** on the book page. Use **Downloads** to pause or resume a transfer. **Settings → Storage & cache** shows disk usage, lets you remove audio while keeping your notes and lets you choose a directory for new downloads.
+- **Personalize your desktop.** Collapse the sidebar, switch between Obsidian Dark, Crisp Light and Warm Sepia, or customize shortcuts. Desktop notifications, global shortcuts and minimizing to the tray are opt-in and depend on desktop support.
+
+[Read the release notes](docs/release-0.3.0.md) · [Upgrading and restoring a library](docs/desktop-upgrade.md)
+
 ## Get OpenShelf
 
 > [!IMPORTANT]
 > I was only able to test OpenShelf live on **Fedora Linux**. I don’t have access to a Windows PC or a Mac.
 >
-> **Audio playback is untested and unverified on Windows and macOS.** [Automated checks](docs/native-validation.md) confirmed that OpenShelf launches on Windows and an Intel Mac. Those checks did not test streaming or offline playback.
+> **Audio playback is untested and unverified on Windows and macOS.** The [validation report](docs/native-validation.md) lists automated checks separately from live listening tests.
 
-Choose one package from the [latest release](https://github.com/yuki98238-star/openshelf-audiobooks/releases/latest). The release includes SHA-256 checksums for verifying your download.
+While 0.3.0 packages are being verified, the installers below are for 0.2.0. Choose one package from the [latest release](https://github.com/yuki98238-star/openshelf-audiobooks/releases/latest). The release includes SHA-256 checksums for verifying your download.
 
 | Platform | Package | Installation |
 | --- | --- | --- |
@@ -80,31 +94,19 @@ If FUSE cannot mount the AppImage, run it in extraction mode.
 
 ## Screenshots
 
-These screenshots were captured in the Linux desktop app. Select an image to see it at full size.
+Captured in the native Linux app using an isolated library. Select an image for a closer look.
 
-### Browse by genre
+### Compare recordings
 
-Open **Discover** to explore a genre. The player stays visible while you browse, so you can pause or skip back without leaving the page.
+Open a book and choose **Compare editions**. Select a recording to see its narrators, runtime, cover and chapters. Each recording keeps its own progress.
 
-![Discover shows nine illustrated genres, including Mystery, Science fiction and Poetry, with playback controls along the bottom.](docs/images/discover.png)
-
-### Find a reading
-
-Search by keyword or narrow the results by title, author and genre. A search for Jane Austen shows several readings of the same novel with different covers and running times.
-
-![Search results for Jane Austen show four versions of Pride and Prejudice, alongside other novels and their running times.](docs/images/search.png)
-
-### Choose a book
-
-Open a cover to see the narrators, language, running time and chapter list. **Play** starts the recording, **Save to library** adds it to My books, and **Download** saves all its chapters for offline listening.
-
-![The Pride and Prejudice details page shows the readers, a 13 hour 6 minute duration, 37 chapters, and Play, Save to library and Download controls.](docs/images/book-details.png)
+![Six recordings of Pride and Prejudice, including solo narrations, collaborative readings and a dramatic reading.](docs/images/desktop-editions.png)
 
 ### Listen by chapter
 
-Select the current book in the bottom bar to open **Now playing**. Choose a chapter or resume at the saved position. Use the player to change the speed, set a sleep timer and bookmark a passage.
+Select the current book in the bottom bar to open **Now Playing**. Jump to a passage on the whole-book timeline or pick a chapter. Use the player to change the speed, set a sleep timer or save a bookmark.
 
-![Now playing with the cover on the left and seven chapters on the right. The current chapter is highlighted and playback controls stay visible.](docs/images/chapters.png)
+![Now Playing with the whole-book timeline, chapter durations, narrator credits, offline indicators and Up Next queue.](docs/images/desktop-playing.png)
 
 ## Keyboard shortcuts
 
@@ -114,11 +116,20 @@ Select the current book in the bottom bar to open **Now playing**. Choose a chap
 | Space | Play or pause |
 | Left arrow | Go back 15 seconds |
 | Right arrow | Go forward 30 seconds |
+| Shift + Left or Right | Previous or next chapter |
+| Up or Down | Adjust volume |
+| B | Bookmark this passage |
 | Alt + Left or Right | Navigate back or forward |
+
+Change the shortcuts and skip intervals in **Settings**. Global shortcuts add **Ctrl + Alt** to the chosen keys. On Wayland, the desktop portal asks you to approve the bindings.
 
 ## Your library and privacy
 
 OpenShelf keeps listening positions, saved books, preferences, bookmarks, downloads, and artwork on this device. Search terms and requests for books, covers, and audio go to the providers. There is no OpenShelf cloud service. Close the player before copying its data folder for a backup. **Settings** shows the location.
+
+OpenShelf has no telemetry. **Offline mode** stops external requests and pauses transfers. The system media player can display your current title, chapter, author and cached artwork, including on your lock screen. Optional download notifications include the book title.
+
+Use **Settings → Local backup** to export your books, shelves, queue, bookmarks, notes, listening progress and preferences to a local JSON file. It contains private reading data in plain text. Audio, cover images and device paths stay on the original computer. Import replaces the library, keeps existing downloads and saves a recovery copy first. See [data and recovery](docs/desktop-upgrade.md) before switching between versions.
 
 You may see `org.folio.audiobooks` in the name of the data folder. It’s an internal identifier from an earlier name for OpenShelf. Keeping it lets native upgrades find your existing library, downloads and bookmarks. OpenShelf Audiobooks is independent of other apps named Folio. The Flatpak uses separate sandbox storage.
 
@@ -139,4 +150,4 @@ Accessibility feedback and contributions are welcome. See [how to contribute](CO
 
 ## License and credits
 
-OpenShelf’s code is available under the [MIT License](LICENSE). Third-party software, fonts, icons, and cover art retain their own terms. [Bundled notices](public/licenses/) include DM Sans, Lucide, and Tauri. The [dependency notices archive](https://github.com/yuki98238-star/openshelf-audiobooks/releases/download/v0.2.0/OpenShelf-Audiobooks-0.2.0-notices.zip) includes Rust licenses and source links. The landscape and genre illustrations are original generated interface artwork. The software license does not change the public-domain status of LibriVox books and recordings.
+OpenShelf’s code is available under the [MIT License](LICENSE). Third-party software, fonts, icons, and cover art retain their own terms. [Bundled notices](public/licenses/) include DM Sans, Source Serif 4, Lucide, and Tauri. The [dependency notices archive](https://github.com/yuki98238-star/openshelf-audiobooks/releases/download/v0.2.0/OpenShelf-Audiobooks-0.2.0-notices.zip) includes Rust licenses and source links. The landscape and genre illustrations are original generated interface artwork. The software license does not change the public-domain status of LibriVox books and recordings.

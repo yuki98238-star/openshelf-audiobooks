@@ -1,4 +1,4 @@
-import { state } from './state.js';
+import { state, speedFor } from './state.js';
 import { el, duration, listeningProgress } from './utils.js';
 import { icon } from './icons.js';
 import { actions, artwork, button, bookCard, sectionHeading, heading, grid, empty } from './ui.js';
@@ -129,10 +129,103 @@ export function genreCards() {
 }
 export function explorePage() {
   const page = el('div');
-  page.append(heading('Discover'));
-  const genres = el('section', 'genre-grid');
-  genres.append(...genreCards());
-  page.append(genres);
+  page.append(
+    heading('Discover', 'Browse volunteer recordings from LibriVox and the Internet Archive.'),
+  );
+  const tabs = el('div', 'tabs browse-tabs');
+  const area = el('section', 'browse-area');
+  const choices = {
+    genre: ['Genre', 'books', genres],
+    author: [
+      'Author',
+      'edit',
+      [
+        'Jane Austen',
+        'Charles Dickens',
+        'Louisa May Alcott',
+        'Mark Twain',
+        'Mary Shelley',
+        'Arthur Conan Doyle',
+        'H. G. Wells',
+        'Virginia Woolf',
+      ],
+    ],
+    narrator: [
+      'Narrator',
+      'voice',
+      [
+        ...new Set(
+          [...state.books.values()]
+            .flatMap((b) => b.readers)
+            .concat([
+              'Karen Savage',
+              'Elizabeth Klett',
+              'Bob Neufeld',
+              'Mark F. Smith',
+              'Moira Fogarty',
+              'Phil Chenevert',
+            ]),
+        ),
+      ].slice(0, 14),
+    ],
+    language: [
+      'Language',
+      'language',
+      [
+        'English',
+        'French',
+        'German',
+        'Spanish',
+        'Italian',
+        'Dutch',
+        'Russian',
+        'Portuguese',
+        'Chinese',
+      ],
+    ],
+  };
+  for (const [key, [label, symbol, values]] of Object.entries(choices)) {
+    const tab = button(
+      label,
+      symbol,
+      () => {
+        for (const b of tabs.children) {
+          b.classList.toggle('active', b === tab);
+          b.setAttribute('aria-pressed', b === tab);
+        }
+        if (key === 'genre') {
+          area.className = 'genre-grid';
+          area.replaceChildren(...genreCards());
+        } else {
+          area.className = 'browse-area';
+          const field = el('input');
+          field.placeholder = 'Find by ' + label.toLowerCase();
+          field.setAttribute('aria-label', field.placeholder);
+          field.maxLength = 300;
+          const form = el('form', 'lookup');
+          const run = () => {
+            if (field.value.trim()) actions.browse({ [key]: field.value.trim() });
+            else field.focus();
+          };
+          form.append(field, button('Search', 'search', run));
+          form.onsubmit = (e) => {
+            e.preventDefault();
+            run();
+          };
+          area.replaceChildren(
+            form,
+            ...values.map((v) => button(v, null, () => actions.browse({ [key]: v }), 'secondary')),
+          );
+        }
+      },
+      'tab',
+    );
+    tabs.append(tab);
+  }
+  tabs.append(button('Popular classics', 'headphones', () => actions.browse({}), 'tab'));
+  page.append(tabs, area);
+  tabs.firstChild.click();
+
   const catalog = el('section');
   catalog.id = 'catalog-results';
   page.append(catalog);
@@ -147,10 +240,10 @@ export function discoverPage() {
   const primary = latest[0];
   if (primary) hero.dataset.book = primary.id;
   page.append(hero);
-  const recent = latest.slice(1);
+  const recent = latest.slice(1, 19);
   if (recent.length)
     page.append(
-      shelf('Jump back in', recent.map(bookCard), () => {
+      shelf('Continue listening', recent.map(bookCard), () => {
         state.libraryFilter = 'progress';
         state.librarySearch = '';
         actions.navigate('library');
@@ -169,7 +262,7 @@ export function discoverPage() {
     .filter(Boolean);
   if (saved.length)
     page.append(
-      shelf('Next on your shelf', saved.map(bookCard), () => {
+      shelf('Next on your shelf', saved.slice(0, 18).map(bookCard), () => {
         state.libraryFilter = 'all';
         state.librarySearch = '';
         actions.navigate('library');
@@ -281,7 +374,26 @@ export function updateProgress(book, position, track) {
   const saved = state.library.progress[book.id];
   const current = position === undefined ? saved : { position, track, completed: player.completed };
   if (!current) return;
-  const { percent: pct, label } = listeningProgress(book, current);
+  const { percent: pct, label } = listeningProgress(book, current, speedFor(book.id));
+  const focus = document.querySelector('.focus-time');
+  if (focus) focus.textContent = label;
+  const range = document.querySelector('#book-seek');
+  if (range && !range.dataset.scrubbing && book.id === player.book?.id) {
+    const seconds = Math.round((pct / 100) * Number(range.max));
+    if (Number(range.value) !== seconds) {
+      range.value = seconds;
+      range.dispatchEvent(new Event('position'));
+    }
+  }
+  for (const list of document.querySelectorAll('.chapter-list'))
+    if (list.dataset.book === book.id) {
+      const bar = list.querySelector('[data-index="' + current.track + '"] .track-progress');
+      if (bar && book.tracks[current.track]?.duration)
+        bar.style.width =
+          (current.completed
+            ? 100
+            : Math.min(100, (current.position / book.tracks[current.track].duration) * 100)) + '%';
+    }
   const hero = document.querySelector('#discovery-hero');
   if (hero?.dataset.book === book.id && hero.querySelector('.progress-bar')) {
     hero.querySelector('.progress-bar span').style.width = pct + '%';

@@ -62,7 +62,8 @@ PY
 identifier=$(node -p "require('./$config').identifier")
 flatpak build-finish --command=openshelf-audiobooks --sdk=org.gnome.Sdk/x86_64/"$runtime" \
   --socket=wayland --socket=fallback-x11 --socket=pulseaudio --share=network \
-  --share=ipc --device=dri --own-name="$identifier.SingleInstance" "$build"
+  --share=ipc --device=dri --own-name="$identifier.SingleInstance" --own-name=org.mpris.MediaPlayer2.OpenShelf \
+  --talk-name=org.kde.StatusNotifierWatcher --talk-name=org.freedesktop.Notifications "$build"
 flatpak build-export --update-appstream "$work/repo" "$build" stable
 flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
   "$work/repo" "$work/app.flatpak" "$id" stable

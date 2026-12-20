@@ -21,6 +21,9 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="0.3.0" date="2026-12-20">
+      <description><p>Personalize colors, contrast and text size. Compare recordings, create shelves, save notes, choose individual chapters for offline listening and back up your library.</p></description>
+    </release>
     <release version="0.2.0" date="2026-12-15">
       <description><p>First public desktop release with chapter playback, bookmarks, cover art and offline listening.</p></description>
     </release>

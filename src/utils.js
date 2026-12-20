@@ -29,10 +29,10 @@ export function progressPercent(book, progress) {
     Math.max(0, total ? (played / total) * 100 : (progress.track / book.tracks.length) * 100),
   );
 }
-export function listeningProgress(book, progress) {
+export function listeningProgress(book, progress, rate = 1) {
   const percent = progressPercent(book, progress);
   const total = book.tracks?.reduce((sum, t) => sum + t.duration, 0) || book.duration;
-  const left = total * (1 - percent / 100);
+  const left = (total * (1 - percent / 100)) / rate;
   const amount = (percent > 0 && percent < 1 ? '<1' : Math.floor(percent)) + '%';
   const time = left > 0 ? ' · ' + duration(left, true) + ' left' : '';
   return { percent, label: progress.completed ? 'Finished' : amount + time };

@@ -28,19 +28,19 @@
             stroke-linecap="round"
             stroke-linejoin="round"
           /></svg
-        >OpenShelf
+        ><span>OpenShelf</span>
       </div>
       <nav aria-label="Main">
         <button data-route="discover"><i data-icon="home"></i>Home</button>
-        <button data-route="explore"><i data-icon="compass"></i>Discover</button>
-        <h2>Your library</h2>
         <button data-route="library">
-          <i data-icon="library"></i>My books<span id="library-count"></span>
+          <i data-icon="library"></i>Library<span id="library-count"></span>
         </button>
+        <button data-route="explore"><i data-icon="compass"></i>Discover</button>
+        <h2>My listening</h2>
         <button data-route="downloads">
           <i data-icon="download"></i>Downloads<span id="downloads-count"></span>
         </button>
-        <button data-route="bookmarks"><i data-icon="bookmark"></i>Bookmarks</button>
+        <button data-route="bookmarks"><i data-icon="bookmark"></i>Bookmarks &amp; Notes</button>
         <button data-route="history"><i data-icon="history"></i>History</button>
       </nav>
       <section class="side-shelf">
@@ -53,6 +53,16 @@
     </aside>
     <header id="titlebar" data-tauri-drag-region>
       <div class="history-controls">
+        <button
+          id="collapse-nav"
+          aria-controls="sidebar"
+          aria-expanded="true"
+          aria-label="Collapse sidebar"
+          title="Collapse sidebar"
+          class="icon-button"
+        >
+          <i data-icon="panel"></i>
+        </button>
         <button id="navigate-back" class="icon-button" title="Back" aria-label="Back" disabled>
           <i data-icon="left"></i></button
         ><button
@@ -87,6 +97,9 @@
         </button>
       </form>
       <div class="drag-space" data-tauri-drag-region></div>
+      <button id="theme-picker" class="icon-button" aria-label="Change theme" title="Change theme">
+        <i data-icon="theme"></i>
+      </button>
       <button id="connection" title="Manage offline listening">
         <i data-icon="cloud"></i><span id="connection-label">Connecting</span>
       </button>

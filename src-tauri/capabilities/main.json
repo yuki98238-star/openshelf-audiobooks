@@ -25,6 +25,17 @@
     "allow-edit-book",
     "allow-set-cover",
     "allow-set-bookmark",
-    "allow-remove-bookmark"
+    "allow-remove-bookmark",
+    "allow-get-editions",
+    "allow-pause-download",
+    "allow-set-collections",
+    "allow-reset-progress",
+    "allow-storage-info",
+    "allow-choose-directory",
+    "allow-export-data",
+    "allow-import-backup",
+    "allow-media-status",
+    "allow-configure-keys",
+    "allow-minimize-to-tray"
   ]
 }

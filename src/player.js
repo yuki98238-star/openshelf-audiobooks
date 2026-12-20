@@ -1,5 +1,9 @@
-import { call, asset } from './ipc.js';
-import { state, remember } from './state.js';
+import { listen } from '@tauri-apps/api/event';
+import * as engine from './audioEngine.js';
+import { autoRewind, chapterOffset, sleepGain, defaultKeys, keyFor, rates } from './playback.js';
+import { changeCollections } from './organization.js';
+import { call, native } from './ipc.js';
+import { state, remember, speedFor } from './state.js';
 import { duration, el, bookmarkLabel } from './utils.js';
 import { icon } from './icons.js';
 import {
@@ -23,7 +27,67 @@ export const player = {
   pendingSeek: null,
   source: null,
 };
-const audio = document.querySelector('#audio');
+let audio = document.querySelector('#audio');
+let muted = false;
+let pausedAt = 0,
+  suppressRewind = false,
+  mediaFailed = false,
+  preferenceChain = Promise.resolve();
+let listeners;
+export function mediaStatus() {
+  if (!native || !player.book || mediaFailed) return;
+  call('media_status', {
+    id: player.book.id,
+    track: player.track,
+    playing: !audio.paused,
+    position: position(),
+    volume: muted ? 0 : state.library.preferences.volume,
+  }).catch((error) => {
+    if (!mediaFailed) report(error);
+    mediaFailed = true;
+  });
+}
+function rewindTime(position, elapsed) {
+  return Math.max(0, position - (state.library.preferences.smartRewind ? autoRewind(elapsed) : 0));
+}
+let fade = 1;
+function showVolume(value = state.library.preferences.volume) {
+  const silent = muted || !value;
+  const control = $('#mute');
+  control.replaceChildren(icon(silent ? 'mute' : 'volume'));
+  control.title = silent ? 'Unmute' : 'Mute';
+  control.setAttribute('aria-label', control.title);
+  $('#volume').classList.toggle('muted', muted);
+}
+function setMute(value) {
+  muted = value;
+  engine.volume(audio, state.library.preferences.volume, muted, fade);
+  showVolume();
+  mediaStatus();
+}
+function install(next, source, seek) {
+  const old = audio;
+  listeners?.abort();
+  old.pause();
+  next.id = 'audio';
+  audio = next;
+  old.replaceWith(next);
+  old.removeAttribute('src');
+  old.load();
+  player.source = source.kind;
+  player.pendingSeek = seek;
+  engine.speed(audio, player.book.id);
+  bindAudio();
+  try {
+    engine.connect(audio, muted);
+  } catch (error) {
+    report(error);
+  }
+  engine.volume(audio, state.library.preferences.volume, muted, fade);
+  showVolume();
+  if (audio.readyState >= 1) metadataReady();
+}
+
 const $ = (selector) => document.querySelector(selector);
 let lastSaved = 0,
   saveChain = Promise.resolve(),
@@ -57,36 +121,53 @@ export async function persistProgress(completed) {
 export async function playBook(id, index, position, autoplay = true) {
   const generation = ++player.generation;
   try {
-    await persistProgress();
+    if (autoplay) engine.wakeAudio();
+    if (!audio.ended) await persistProgress();
     if (generation !== player.generation) return;
-    audio.pause();
     player.loading = true;
+    audio.pause();
     syncButtons();
-    const book = remember(await call('get_book', { id }));
+    const book = state.books.get(id)?.detailed
+      ? state.books.get(id)
+      : remember(await call('get_book', { id }));
     if (generation !== player.generation) return;
     const resume = state.library.progress[id];
     const track = index ?? (resume?.completed ? 0 : resume?.track || 0);
     const seek =
       position ?? (index === undefined && !resume?.completed ? resume?.position || 0 : 0);
     if (!book.tracks[track]) throw new Error('This chapter is not available.');
-    const source = await call('prepare_track', { id, track });
-    if (generation !== player.generation) return;
+    const prepared = await engine.loadSource(id, track);
+    if (generation !== player.generation) {
+      prepared.audio.removeAttribute('src');
+      prepared.audio.load();
+      return;
+    }
+    if (prepared.source.kind === 'stream' && state.library.preferences.offline)
+      throw new Error('This chapter is unavailable offline.');
     player.book = book;
     player.track = track;
-    player.source = source.kind;
-    player.pendingSeek = seek;
     player.loading = false;
     player.completed = !!resume?.completed && index === undefined && !autoplay;
-    audio.src = source.kind === 'file' ? asset(source.src) : source.src;
-    audio.defaultPlaybackRate = state.library.preferences.rate;
-    audio.volume = state.library.preferences.volume;
-    audio.load();
-    audio.playbackRate = state.library.preferences.rate;
+    const target =
+      autoplay && index === undefined && resume
+        ? rewindTime(seek, Date.now() / 1000 - resume.updatedAt)
+        : seek;
+    pausedAt = 0;
+    install(prepared.audio, prepared.source, target);
     syncTime();
     syncMetadata();
     syncButtons();
     if (state.route !== 'discover') actions.playerChanged?.();
-    if (autoplay) await audio.play();
+    if (autoplay) {
+      suppressRewind = false;
+      await audio.play();
+      if (generation === player.generation && state.library.queue.includes(id)) {
+        await changeCollections((c) => {
+          c.queue = c.queue.filter((item) => item !== id);
+        });
+        actions.playerChanged?.();
+      }
+    }
   } catch (error) {
     if (generation === player.generation) {
       player.loading = false;
@@ -107,7 +188,7 @@ export function syncMetadata() {
   $('#player-subtitle').title = book.tracks[track].title;
   $('#player-art').replaceChildren(artwork(book));
   $('#player-book').disabled = false;
-  if ('mediaSession' in navigator) {
+  if (!native && 'mediaSession' in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: book.tracks[track].title,
       artist: book.author,
@@ -115,6 +196,7 @@ export function syncMetadata() {
     });
   }
   $('#expand-player').disabled = false;
+  mediaStatus();
 }
 export function syncButtons() {
   const paused = audio.paused || !!audio.error;
@@ -137,17 +219,29 @@ export function syncButtons() {
     $(`#${id}`).disabled = !player.book || player.loading;
   if (player.book && !player.loading) {
     $('#previous-track').disabled = player.track === 0 && position() < 3;
-    $('#next-track').disabled = player.track >= player.book.tracks.length - 1;
+    $('#next-track').disabled =
+      player.track >= player.book.tracks.length - 1 && !state.library.queue.length;
   }
-  $('#speed-button').textContent = `${state.library.preferences.rate}×`;
+  $('#speed-button').textContent = speedFor(player.book?.id) + '×';
+  for (const [key, label] of [
+    ['rewind', 'Back'],
+    ['forward', 'Forward'],
+  ]) {
+    const button = $('#' + key),
+      seconds = state.library.preferences[key] || (key === 'rewind' ? 15 : 30);
+    button.querySelector('text').textContent = seconds;
+    button.title = label + ' ' + seconds + ' seconds';
+    button.setAttribute('aria-label', button.title);
+  }
 }
 function position() {
   return player.pendingSeek ?? audio.currentTime;
 }
 function syncTime() {
-  const total = Number.isFinite(audio.duration)
-    ? audio.duration
-    : player.book?.tracks[player.track]?.duration || 0;
+  const total =
+    player.source && Number.isFinite(audio.duration)
+      ? audio.duration
+      : player.book?.tracks[player.track]?.duration || 0;
   if (!seekDragging) {
     $('#seek').max = total || 100;
     $('#seek').value = position();
@@ -159,18 +253,31 @@ function syncTime() {
     actions.updateProgress?.(player.book, position(), player.track);
   }
   $('#duration').textContent = showRemaining
-    ? '−' + duration(Math.max(0, total - position()))
+    ? '−' + duration(Math.max(0, total - position()) / speedFor(player.book?.id))
     : duration(total);
   $('#seek').setAttribute('aria-valuetext', duration(position()) + ' of ' + duration(total));
   $('#duration').disabled = !player.book;
 }
-export async function setPreferences(patch) {
+export function setPreferences(patch) {
+  const update = preferenceChain.then(() => savePreferences(patch));
+  preferenceChain = update.catch(() => {});
+  return update;
+}
+async function savePreferences(patch) {
+  const previous = state.library.preferences;
+  const rebuild = ['clarity', 'leveling', 'trimSilence'].some(
+    (k) => k in patch && patch[k] !== previous[k],
+  );
+  const playing = !audio.paused;
+  let localReady = false;
+  if ('offline' in patch || rebuild || 'autoplay' in patch) engine.discardNext();
   const wasOffline = state.library.preferences.offline;
   const next = { ...state.library.preferences, ...patch };
   if (next.offline && !wasOffline && player.source === 'stream') {
     audio.pause();
     await persistProgress();
     player.pendingSeek = position();
+    localReady = downloaded();
     player.source = null;
     audio.removeAttribute('src');
     audio.load();
@@ -178,14 +285,49 @@ export async function setPreferences(patch) {
   }
   await call('set_preferences', { preferences: next });
   state.library.preferences = next;
+  if ('appearance' in patch) {
+    actions.preferencesChanged?.(patch);
+    return;
+  }
   if (wasOffline && !next.offline) state.books.forEach((book) => clearCover(book.id));
-  audio.volume = next.volume;
-  audio.defaultPlaybackRate = next.rate;
-  audio.playbackRate = next.rate;
+  engine.volume(audio, next.volume, muted, fade);
+  showVolume();
+  engine.speed(audio, player.book?.id);
+  if (localReady || (rebuild && player.book && player.source)) {
+    if (rebuild && !engine.routed()) {
+      audio.pause();
+      const generation = player.generation;
+      player.loading = true;
+      syncButtons();
+      try {
+        await engine.prepareOutput(audio);
+      } finally {
+        if (generation === player.generation) {
+          player.loading = false;
+          syncButtons();
+        }
+      }
+      if (generation !== player.generation) return;
+    }
+    await playBook(player.book.id, player.track, position(), playing);
+  }
+  if ('offline' in patch) state.editions.clear();
+  if ('globalKeys' in patch || ('shortcuts' in patch && next.globalKeys)) {
+    try {
+      await call('configure_keys');
+    } catch (error) {
+      state.library.preferences = { ...next, globalKeys: false };
+      await call('set_preferences', { preferences: state.library.preferences });
+      actions.preferencesChanged?.();
+      throw error;
+    }
+  }
   $('#volume').value = next.volume;
   $('#volume').style.setProperty('--fill', `${next.volume * 100}%`);
   syncButtons();
-  actions.preferencesChanged?.();
+  actions.preferencesChanged?.(patch);
+  syncTime();
+  mediaStatus();
 }
 export function pause() {
   audio.pause();
@@ -205,19 +347,37 @@ export async function togglePlay() {
   if (audio.ended && player.track < player.book.tracks.length - 1)
     return playBook(player.book.id, player.track + 1);
   if (!player.source || audio.error) {
-    await playBook(player.book.id, player.track, position());
+    const time = suppressRewind
+      ? position()
+      : rewindTime(
+          position(),
+          Date.now() / 1000 -
+            (state.library.progress[player.book.id]?.updatedAt || Date.now() / 1000),
+        );
+    suppressRewind = false;
+    await playBook(player.book.id, player.track, time);
     return;
   }
   if (audio.paused) {
     try {
+      engine.wakeAudio();
+      if (pausedAt && !suppressRewind)
+        audio.currentTime = rewindTime(position(), (Date.now() - pausedAt) / 1000);
+      suppressRewind = false;
       await audio.play();
     } catch (error) {
       report(error);
     }
   } else audio.pause();
 }
-function seekBy(seconds) {
+function seekBy(seconds, cross = true) {
   if (!player.book || player.loading) return;
+  suppressRewind = true;
+  if (cross && (position() + seconds < 0 || position() + seconds > Number($('#seek').max))) {
+    const next = chapterOffset(player.book.tracks, player.track, position() + seconds);
+    if (next.index !== player.track)
+      return playBook(player.book.id, next.index, next.position, !audio.paused);
+  }
   const value = Math.min(Number($('#seek').max), Math.max(0, position() + seconds));
   player.completed = false;
   if (!player.source || player.pendingSeek !== null || audio.error) {
@@ -260,25 +420,60 @@ export async function bookmark() {
 }
 function chooseSpeed() {
   const modal = openModal('Playback speed');
-  modal.append(el('p', '', 'Choose a playback speed. Your preference is saved for every book.'));
-  const menu = el('div', 'modal-menu');
-  for (const rate of [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3]) {
-    const choice = el(
-      'button',
-      rate === state.library.preferences.rate ? 'selected' : '',
-      `${rate}×${rate === 1 ? ' · Original speed' : ''}`,
-    );
-    choice.onclick = async () => {
-      try {
-        await setPreferences({ rate });
-        closeModal();
-      } catch (error) {
-        report(error);
-      }
+  const id = player.book?.id;
+  const current = speedFor(id);
+  const slider = el('input');
+  slider.type = 'range';
+  slider.min = rates[0];
+  slider.max = 3;
+  slider.step = 0.05;
+  slider.value = current;
+  slider.setAttribute('aria-label', 'Playback speed');
+  const value = el('output', 'speed-readout');
+  const choices = el('div', 'modal-menu');
+  const local = el('input');
+  local.type = 'checkbox';
+  local.checked = !!state.library.rates[id];
+  slider.oninput = () => {
+    value.textContent = Number(slider.value) + '×';
+    slider.style.setProperty('--fill', (Number(slider.value) - 0.5) * 40 + '%');
+    for (const choice of choices.children)
+      choice.classList.toggle('selected', choice.textContent === value.textContent);
+  };
+  for (const rate of [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3]) {
+    const item = el('button', '', rate + '×');
+    item.onclick = () => {
+      slider.value = rate;
+      slider.oninput();
     };
-    menu.append(choice);
+    choices.append(item);
   }
-  modal.append(menu);
+  slider.oninput();
+  modal.append(value, slider, choices);
+  if (id) {
+    const label = el('label', 'check-label');
+    label.append(local, document.createTextNode('Remember this speed for this book only'));
+    modal.append(label);
+  }
+  const buttons = el('div', 'modal-actions');
+  async function apply(reset = false) {
+    const rate = Number(slider.value);
+    if (id && (local.checked || state.library.rates[id])) {
+      await changeCollections((c) => {
+        if (local.checked && !reset) c.rates[id] = rate;
+        else delete c.rates[id];
+      });
+    }
+    if (!local.checked && !reset) await setPreferences({ rate });
+    engine.speed(audio, id);
+    syncButtons();
+    syncTime();
+    actions.playerChanged?.();
+    closeModal();
+  }
+  if (state.library.rates[id]) buttons.append(button('Use default', 'reset', () => apply(true)));
+  buttons.append(button('Apply', 'check', () => apply(), 'primary'));
+  modal.append(buttons);
 }
 function sleepMenu() {
   const modal = openModal('Sleep timer');
@@ -318,28 +513,57 @@ function sleepMenu() {
   };
   menu.append(chapter);
   modal.append(menu);
+  const custom = el('form', 'modal-actions');
+  const input = el('input');
+  input.type = 'number';
+  input.min = 1;
+  input.max = 1440;
+  input.required = true;
+  input.placeholder = 'Custom minutes';
+  input.setAttribute('aria-label', 'Custom minutes');
+  const start = el('button', 'button secondary', 'Set timer');
+  start.type = 'submit';
+  custom.append(input, start);
+  custom.onsubmit = (e) => {
+    e.preventDefault();
+    player.sleepAt = Date.now() + Number(input.value) * 60000;
+    player.sleepChapter = false;
+    $('#sleep-button').classList.add('active');
+    closeModal();
+  };
+  modal.append(custom, el('p', 'timer-hint', 'Volume fades over the last 10 seconds.'));
+}
+function downloaded() {
+  return state.downloads.some(
+    (job) => job.bookId === player.book?.id && job.chapters[player.track]?.complete,
+  );
+}
+export function downloadsChanged() {
+  engine.discardNext();
+  if (!player.loading && player.source === 'stream' && downloaded()) {
+    playBook(player.book.id, player.track, position(), !audio.paused);
+  }
+}
+function advance() {
+  if (!player.book) return;
+  if (player.track + 1 < player.book.tracks.length)
+    return playBook(player.book.id, player.track + 1);
+  if (state.library.queue.length) return playBook(state.library.queue[0]);
 }
 export function setupPlayer() {
   $('#play-pause').onclick = togglePlay;
-  $('#rewind').onclick = () => seekBy(-15);
-  $('#forward').onclick = () => seekBy(30);
+  $('#rewind').onclick = () => seekBy(-state.library.preferences.rewind);
+  $('#forward').onclick = () => seekBy(state.library.preferences.forward);
   $('#previous-track').onclick = () =>
     position() > 3 ? seekBy(-position()) : playBook(player.book.id, Math.max(0, player.track - 1));
-  $('#next-track').onclick = () => playBook(player.book.id, player.track + 1);
+  $('#next-track').onclick = advance;
   $('#player-book').onclick = $('#expand-player').onclick = () => actions.expand();
   $('#queue-button').onclick = () => actions.showChapters();
-  audio.addEventListener('volumechange', () => {
-    const muted = audio.muted || !audio.volume;
-    $('#mute').replaceChildren(icon(muted ? 'mute' : 'volume'));
-    $('#mute').title = muted ? 'Unmute' : 'Mute';
-    $('#mute').setAttribute('aria-label', $('#mute').title);
-    $('#volume').classList.toggle('muted', audio.muted);
-  });
   $('#mute').onclick = () => {
-    if (!audio.volume) {
-      audio.muted = false;
+    if (!state.library.preferences.volume) {
+      setMute(false);
       setPreferences({ volume: 0.5 }).catch(report);
-    } else audio.muted = !audio.muted;
+    } else setMute(!muted);
   };
   $('#speed-button').onclick = chooseSpeed;
   $('#sleep-button').onclick = sleepMenu;
@@ -367,49 +591,126 @@ export function setupPlayer() {
   });
   $('#seek').addEventListener('change', () => {
     seekDragging = false;
-    seekBy(Number($('#seek').value) - position());
+    seekBy(Number($('#seek').value) - position(), false);
   });
   $('#volume').addEventListener('input', () => {
-    audio.muted = false;
-    audio.volume = Number($('#volume').value);
-    $('#volume').style.setProperty('--fill', `${audio.volume * 100}%`);
+    muted = false;
+    const value = Number($('#volume').value);
+    engine.volume(audio, value, muted, fade);
+    showVolume(value);
+    $('#volume').style.setProperty('--fill', value * 100 + '%');
   });
   $('#volume').addEventListener('change', () =>
-    setPreferences({ volume: audio.volume }).catch(report),
+    setPreferences({ volume: Number($('#volume').value) }).catch(report),
   );
-  audio.addEventListener('loadedmetadata', () => {
-    if (!player.source) return;
-    if (player.pendingSeek !== null) {
-      audio.currentTime = Math.min(
-        player.pendingSeek,
-        Number.isFinite(audio.duration) ? Math.max(0, audio.duration - 0.1) : player.pendingSeek,
-      );
-      player.pendingSeek = null;
-    }
-    syncTime();
-    persistProgress().catch(report);
-    if (state.route === 'discover') actions.playerChanged?.();
+  bindAudio();
+  setInterval(tick, 100);
+  document.addEventListener('keydown', (event) => {
+    if (
+      event.defaultPrevented ||
+      event.target.closest?.('input,textarea,select,[contenteditable],dialog') ||
+      $('#modal').open
+    )
+      return;
+    const code = keyFor(event);
+    if (!code || (code === 'Space' && event.target.matches?.('button:focus-visible,summary')))
+      return;
+    const action = Object.entries({ ...defaultKeys, ...state.library.preferences.shortcuts }).find(
+      ([, key]) => key === code,
+    )?.[0];
+    if (!action) return;
+    event.preventDefault();
+    if (!event.repeat || ['back', 'forward', 'up', 'down'].includes(action)) dispatch(action);
   });
-  audio.addEventListener('timeupdate', () => {
+  if (native)
+    listen('media-action', ({ payload: [name, value] }) => dispatch(name, value)).catch(report);
+  actions.coverReady = mediaStatus;
+  syncButtons();
+}
+function dispatch(action, value) {
+  if (!state.initialized) return;
+  const volume = (v) => {
+    setMute(false);
+    setPreferences({ volume: Math.min(1, Math.max(0, v)) }).catch(report);
+  };
+  const commands = {
+    play: () => {
+      if (audio.paused) togglePlay();
+    },
+    pause,
+    toggle: togglePlay,
+    back: () => $('#rewind').click(),
+    forward: () => $('#forward').click(),
+    up: () => volume(state.library.preferences.volume + 0.05),
+    down: () => volume(state.library.preferences.volume - 0.05),
+    next: advance,
+    previous: () => {
+      if (player.book) playBook(player.book.id, Math.max(0, player.track - 1));
+    },
+    volume: () => volume(value),
+    bookmark,
+    seek: () => seekBy(value),
+    position: () => seekBy(value - position(), false),
+    notificationError: () => toast('Desktop notifications are unavailable.', true),
+  };
+  commands[action]?.();
+}
+function metadataReady() {
+  if (!player.source) return;
+  engine.volume(audio, state.library.preferences.volume, muted, fade);
+  if (player.pendingSeek !== null) {
+    audio.currentTime = Math.min(
+      player.pendingSeek,
+      Number.isFinite(audio.duration) ? Math.max(0, audio.duration - 0.1) : player.pendingSeek,
+    );
+    player.pendingSeek = null;
+  }
+  syncTime();
+  persistProgress().catch(report);
+  if (state.route === 'discover') actions.playerChanged?.();
+}
+function bindAudio() {
+  listeners = new AbortController();
+  const on = (event, handler) =>
+    audio.addEventListener(event, handler, { signal: listeners.signal });
+  on('loadedmetadata', metadataReady);
+  on('seeked', mediaStatus);
+  on('timeupdate', () => {
     syncTime();
+    if (
+      player.book &&
+      !audio.paused &&
+      !player.sleepChapter &&
+      state.library.preferences.autoplay &&
+      audio.duration - position() < 20 &&
+      player.book.tracks[player.track + 1]
+    )
+      engine.prebuffer(player.book.id, player.track + 1);
     if (Date.now() - lastSaved > 10000 && !audio.paused && !player.loading) {
       lastSaved = Date.now();
       persistProgress().catch(report);
     }
   });
-  audio.addEventListener('play', () => {
+  on('play', () => {
+    engine.volume(audio, state.library.preferences.volume, muted, fade);
     player.completed = false;
     syncButtons();
-    navigator.mediaSession && (navigator.mediaSession.playbackState = 'playing');
+    pausedAt = 0;
+    mediaStatus();
   });
-  audio.addEventListener('pause', () => {
+  on('pause', () => {
     syncButtons();
     persistProgress().catch(report);
-    navigator.mediaSession && (navigator.mediaSession.playbackState = 'paused');
+    pausedAt = Date.now();
+    suppressRewind = false;
+    mediaStatus();
   });
-  audio.addEventListener('waiting', () => $('#play-pause').classList.add('loading'));
-  audio.addEventListener('playing', () => $('#play-pause').classList.remove('loading'));
-  audio.addEventListener('error', () => {
+  on('waiting', () => $('#play-pause').classList.add('loading'));
+  on('playing', () => {
+    engine.volume(audio, state.library.preferences.volume, muted, fade);
+    $('#play-pause').classList.remove('loading');
+  });
+  on('error', () => {
     if (!player.source || player.loading) return;
     player.loading = false;
     audio.pause();
@@ -421,11 +722,11 @@ export function setupPlayer() {
         ),
       );
   });
-  audio.addEventListener('ended', async () => {
+  on('ended', async () => {
     const generation = player.generation;
     const final = player.track === player.book.tracks.length - 1;
     player.completed = final;
-    await persistProgress(final).catch(report);
+    persistProgress(final).catch(report);
     if (generation !== player.generation) return;
     if (player.sleepChapter) {
       player.sleepChapter = false;
@@ -433,74 +734,88 @@ export function setupPlayer() {
       actions.playerChanged?.();
       return;
     }
-    if (!final && state.library.preferences.autoplay) playBook(player.book.id, player.track + 1);
+    if (state.library.preferences.autoplay && (!final || state.library.queue.length))
+      await advance();
     else if (final) toast('You’ve reached the end of this book.');
     actions.playerChanged?.();
   });
-  setInterval(() => {
-    const timer = $('#sleep-button .timer');
-    timer.textContent = player.sleepAt ? duration((player.sleepAt - Date.now()) / 1000) : '';
-    $('#sleep-button').title = player.sleepAt
-      ? 'Sleep in ' + duration((player.sleepAt - Date.now()) / 1000)
-      : player.sleepChapter
-        ? 'Sleep after this chapter'
-        : 'Sleep timer';
-    if (player.sleepAt && Date.now() >= player.sleepAt) {
-      audio.pause();
-      player.sleepAt = 0;
-      $('#sleep-button').classList.remove('active');
-      timer.textContent = '';
-      toast('Your sleep timer has ended.');
-    }
-  }, 1000);
-  document.addEventListener('keydown', (event) => {
-    const editing = event.target.closest('input,textarea,select,[contenteditable]');
-    if (
-      editing ||
-      event.altKey ||
-      event.metaKey ||
-      event.ctrlKey ||
-      document.querySelector('dialog[open]')
-    )
-      return;
-    if (event.code === 'Space') {
-      if (event.target.matches('button:focus-visible')) return;
-      event.preventDefault();
-      togglePlay();
-    }
-    if (event.code === 'ArrowLeft') {
-      event.preventDefault();
-      seekBy(-15);
-    }
-    if (event.code === 'ArrowRight') {
-      event.preventDefault();
-      seekBy(30);
-    }
-  });
-  if ('mediaSession' in navigator) {
-    for (const [name, handler] of Object.entries({
-      play: () => {
-        if (audio.paused) togglePlay();
-      },
-      pause: () => audio.pause(),
-      previoustrack: () => $('#previous-track').click(),
-      nexttrack: () => $('#next-track').click(),
-      seekbackward: () => seekBy(-15),
-      seekforward: () => seekBy(30),
-      seekto: (event) => {
-        if (Number.isFinite(event.seekTime)) seekBy(event.seekTime - audio.currentTime);
-      },
-    })) {
-      try {
-        navigator.mediaSession.setActionHandler(name, handler);
-      } catch {}
-    }
+}
+function tick() {
+  if (!state.initialized) return;
+  const timer = $('#sleep-button .timer');
+  const left = player.sleepAt
+    ? (player.sleepAt - Date.now()) / 1000
+    : player.sleepChapter && Number.isFinite(audio.duration)
+      ? (audio.duration - audio.currentTime) / audio.playbackRate
+      : Infinity;
+  const label = player.sleepAt ? duration(Math.max(0, left)) : '';
+  if (timer.textContent !== label) timer.textContent = label;
+  const hint = player.sleepAt
+    ? 'Sleep in ' + label
+    : player.sleepChapter
+      ? 'Sleep after this chapter'
+      : 'Sleep timer';
+  if ($('#sleep-button').title !== hint) {
+    $('#sleep-button').title = hint;
+    $('#sleep-button').setAttribute('aria-label', hint);
   }
-  syncButtons();
+  if (player.sleepAt && left <= 0) {
+    audio.pause();
+    player.sleepAt = 0;
+    $('#sleep-button').classList.remove('active');
+    toast('Your sleep timer has ended.');
+  }
+  fade = player.sleepAt || player.sleepChapter ? sleepGain(left) : 1;
+  if (!$('#volume').matches(':active'))
+    engine.volume(audio, state.library.preferences.volume, muted, fade);
+  engine.processFrame(audio, player.book?.id);
+}
+export async function settle() {
+  await preferenceChain;
+  await persistProgress();
+  await saveChain;
+}
+export async function setFinished(book, finished) {
+  if (player.book?.id === book.id) {
+    ++player.generation;
+    audio.pause();
+    listeners?.abort();
+    engine.discardNext();
+    engine.disconnect();
+    player.source = null;
+    player.loading = false;
+    audio.removeAttribute('src');
+    audio.load();
+    player.pendingSeek = 0;
+    player.track = 0;
+    player.completed = finished;
+    syncMetadata();
+    syncButtons();
+    syncTime();
+  }
+  await saveChain.catch(() => {});
+  if (finished) {
+    const track = book.tracks.length - 1;
+    const progress = {
+      track,
+      position: book.tracks[track].duration || 0,
+      updatedAt: Math.floor(Date.now() / 1000),
+      completed: true,
+    };
+    await call('update_progress', { id: book.id, progress, manual: true });
+    state.library.progress[book.id] = progress;
+  } else {
+    await call('reset_progress', { id: book.id });
+    delete state.library.progress[book.id];
+  }
+  actions.render();
+  toast(finished ? 'Marked as finished.' : 'Progress reset.');
 }
 export function restorePlayer() {
   const { preferences, lastBook, progress } = state.library;
-  audio.volume = preferences.volume;
+  if (native) call('configure_keys').catch(report);
+  engine.volume(audio, preferences.volume, muted);
+  showVolume();
   audio.defaultPlaybackRate = preferences.rate;
   $('#volume').value = preferences.volume;
   $('#volume').style.setProperty('--fill', preferences.volume * 100 + '%');

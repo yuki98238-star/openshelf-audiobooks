@@ -11,6 +11,8 @@ export const defaultQuery = () => ({
   author: '',
   genre: '',
   keyword: '',
+  narrator: '',
+  language: '',
   page: 0,
   sort: 'popular',
 });
@@ -57,6 +59,8 @@ export function searchPanel() {
     ['title', 'Title', 'Book title'],
     ['author', 'Author', 'Author name'],
     ['genre', 'Genre', 'Genre'],
+    ['narrator', 'Narrator', 'Reader name'],
+    ['language', 'Language', 'Language'],
   ]) {
     const field = el('label', 'field', label);
     const input = el('input');
@@ -118,13 +122,33 @@ export function renderResults() {
   if (!target) return;
   const home = state.route === 'discover';
   const browse = state.route === 'explore';
-  const books = state.results.map((id) => state.books.get(id)).filter(Boolean);
-  const label = home ? 'Popular on LibriVox' : browse ? 'Browse all' : 'Search results';
+  let books = state.results.map((id) => state.books.get(id)).filter(Boolean);
+  if (state.library.preferences.offline && !books.length && !state.searching) {
+    const q = state.query;
+    const includes = (text, term) =>
+      !term || text.toLocaleLowerCase().includes(term.trim().toLocaleLowerCase());
+    books = Array.from(state.books.values()).filter(
+      (b) =>
+        (b.archiveId || b.tracks.length) &&
+        includes(b.title, q.title) &&
+        includes(b.author, q.author) &&
+        includes(b.language, q.language) &&
+        includes(b.genres.join(' '), q.genre) &&
+        includes(b.readers.join(' '), q.narrator) &&
+        includes(
+          [b.title, b.author, b.description, ...b.readers, ...b.genres].join(' '),
+          q.keyword,
+        ),
+    );
+    state.cached = true;
+    if (state.searchError?.code === 'offline') state.searchError = null;
+  }
+  const label = home ? 'Quick picks' : browse ? 'Popular classics' : 'Search results';
   target.replaceChildren();
   if (home && books.length && !state.searching) {
     const featured = document.querySelector('.hero')?.dataset.book || books[0]?.id;
     const selection = books.length > 1 ? books.filter((book) => book.id !== featured) : books;
-    target.append(shelf(label, selection.map(bookCard), () => actions.browse({})));
+    target.append(shelf(label, selection.slice(0, 18).map(bookCard), () => actions.browse({})));
     syncPlaying();
     return;
   }
@@ -164,6 +188,14 @@ export function renderResults() {
     heading.append(sort);
   }
   target.append(heading);
+  if (!home && state.query.narrator)
+    target.append(
+      el(
+        'p',
+        'reader-note',
+        'Narrator search uses Archive recording credits and descriptions. Check chapter credits for the exact reader.',
+      ),
+    );
   if (state.searchError) {
     const notice = el('div', 'notice');
     notice.append(

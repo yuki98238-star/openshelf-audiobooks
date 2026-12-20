@@ -24,6 +24,7 @@ pub struct Book {
     pub source_url: String,
     pub tracks: Vec<Track>,
     pub detailed: bool,
+    pub released: String,
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -43,6 +44,10 @@ pub struct SearchQuery {
     pub author: String,
     pub genre: String,
     pub keyword: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub narrator: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub language: String,
     pub page: usize,
     pub sort: String,
 }
@@ -69,6 +74,19 @@ pub struct Preferences {
     pub volume: f64,
     pub autoplay: bool,
     pub offline: bool,
+    pub theme: Theme,
+    pub appearance: Appearance,
+    pub collapsed: bool,
+    pub rewind: u32,
+    pub forward: u32,
+    pub smart_rewind: bool,
+    pub clarity: bool,
+    pub leveling: bool,
+    pub trim_silence: bool,
+    pub tray: bool,
+    pub notifications: bool,
+    pub shortcuts: BTreeMap<String, String>,
+    pub global_keys: bool,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -77,6 +95,19 @@ impl Default for Preferences {
             volume: 0.8,
             autoplay: true,
             offline: false,
+            theme: Theme::Obsidian,
+            appearance: Appearance::default(),
+            collapsed: false,
+            rewind: 15,
+            forward: 30,
+            smart_rewind: true,
+            clarity: false,
+            leveling: false,
+            trim_silence: false,
+            tray: false,
+            notifications: false,
+            shortcuts: BTreeMap::new(),
+            global_keys: false,
         }
     }
 }
@@ -88,6 +119,12 @@ pub struct Bookmark {
     pub track: usize,
     pub position: f64,
     pub label: String,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub created_at: u64,
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -100,6 +137,13 @@ pub struct Library {
     pub preferences: Preferences,
     pub overrides: BTreeMap<String, MetadataOverride>,
     pub last_book: Option<String>,
+    pub shelves: Vec<Shelf>,
+    pub queue: Vec<String>,
+    pub added_at: BTreeMap<String, u64>,
+    pub rates: BTreeMap<String, f64>,
+    // Machine-local locations are never accepted from a portable backup.
+    pub download_directory: Option<std::path::PathBuf>,
+    pub book_directories: BTreeMap<String, std::path::PathBuf>,
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -119,12 +163,53 @@ pub struct Download {
     pub received: u64,
     pub total: u64,
     pub error: Option<String>,
+    pub selected: Vec<usize>,
+    pub chapters: BTreeMap<usize, ChapterDownload>,
 }
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Cover {
     pub path: Option<String>,
     pub source: String,
+}
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChapterDownload {
+    pub received: u64,
+    pub total: u64,
+    pub complete: bool,
+}
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Appearance {
+    pub accents: BTreeMap<String, String>,
+    pub text_size: TextSize,
+    pub sans_titles: bool,
+    pub high_contrast: bool,
+    pub quiet_backgrounds: bool,
+    pub reduce_motion: bool,
+}
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TextSize {
+    #[default]
+    Standard,
+    Large,
+    Larger,
+}
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Theme {
+    #[default]
+    Obsidian,
+    Light,
+    Sepia,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Shelf {
+    pub id: String,
+    pub name: String,
+    pub books: Vec<String>,
 }
 pub fn text(value: &Value) -> String {
     match value {

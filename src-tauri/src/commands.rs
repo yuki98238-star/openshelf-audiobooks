@@ -10,8 +10,12 @@ use serde::Serialize;
 use std::sync::Arc;
 use tauri::State;
 
-fn services(state: &State<'_, AppState>) -> Result<Arc<Services>> {
-    state.services.clone()
+pub(crate) async fn services(state: &State<'_, AppState>) -> Result<Arc<Services>> {
+    state
+        .services
+        .get_or_init(|| async { Services::open(state.root.clone()?).await })
+        .await
+        .clone()
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -22,7 +26,7 @@ pub struct Bootstrap {
 }
 #[tauri::command]
 pub async fn bootstrap(state: State<'_, AppState>) -> Result<Bootstrap> {
-    let services = services(&state)?;
+    let services = services(&state).await?;
     let library = services.storage.library.lock().await.clone();
     let downloads = services.downloads.list().await;
     Ok(Bootstrap {
@@ -33,33 +37,39 @@ pub async fn bootstrap(state: State<'_, AppState>) -> Result<Bootstrap> {
 }
 #[tauri::command]
 pub async fn search_catalog(state: State<'_, AppState>, query: SearchQuery) -> Result<SearchPage> {
-    let services = services(&state)?;
+    let services = services(&state).await?;
     let token = {
         let mut current = services.search_cancel.lock().await;
         current.cancel();
         *current = tokio_util::sync::CancellationToken::new();
         current.clone()
     };
-    tokio::select! { result = services.catalog.search(query) => result, _ = token.cancelled() => Err(AppError::cancelled()) }
+    services.catalog.search(query, token).await
 }
 #[tauri::command]
 pub async fn get_book(state: State<'_, AppState>, id: String) -> Result<Book> {
-    services(&state)?.catalog.detail(&id).await
+    services(&state).await?.catalog.detail(&id).await
 }
 #[tauri::command]
 pub async fn get_cover(state: State<'_, AppState>, id: String) -> Result<Cover> {
-    services(&state)?.catalog.cover(&id).await
+    services(&state).await?.catalog.cover(&id).await
 }
 #[tauri::command]
 pub async fn save_book(state: State<'_, AppState>, id: String, saved: bool) -> Result<()> {
-    let services = services(&state)?;
+    let services = services(&state).await?;
     services.storage.book(&id).await?;
     services
         .storage
         .transaction(|library| {
             library.saved.retain(|item| item != &id);
             if saved {
+                library.added_at.insert(id.clone(), timestamp());
                 library.saved.push(id);
+            } else {
+                library.added_at.remove(&id);
+                for shelf in &mut library.shelves {
+                    shelf.books.retain(|item| item != &id);
+                }
             }
             Ok(())
         })
@@ -70,8 +80,9 @@ pub async fn update_progress(
     state: State<'_, AppState>,
     id: String,
     mut progress: Progress,
+    manual: Option<bool>,
 ) -> Result<()> {
-    let services = services(&state)?;
+    let services = services(&state).await?;
     let book = services.storage.book(&id).await?;
     if !progress.position.is_finite()
         || progress.position < 0.0
@@ -83,23 +94,25 @@ pub async fn update_progress(
     services
         .storage
         .transaction(|library| {
-            library.last_book = Some(id.clone());
+            if !manual.unwrap_or(false) {
+                library.last_book = Some(id.clone());
+            }
             library.progress.insert(id, progress);
             Ok(())
         })
         .await
 }
 #[tauri::command]
-pub async fn set_preferences(state: State<'_, AppState>, preferences: Preferences) -> Result<()> {
-    let services = services(&state)?;
-    if !preferences.rate.is_finite()
-        || !(0.5..=3.0).contains(&preferences.rate)
-        || !preferences.volume.is_finite()
-        || !(0.0..=1.0).contains(&preferences.volume)
-    {
-        return Err(AppError::invalid("Invalid player preferences."));
-    }
+pub async fn set_preferences(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    preferences: Preferences,
+) -> Result<()> {
+    let services = services(&state).await?;
+    crate::collections::validate_preferences(&preferences)?;
     let offline = preferences.offline;
+    let tray = preferences.tray;
+    let _guard = services.downloads.operations.lock().await;
     services
         .storage
         .transaction(|library| {
@@ -107,15 +120,24 @@ pub async fn set_preferences(state: State<'_, AppState>, preferences: Preference
             Ok(())
         })
         .await?;
+    if !tray {
+        app.remove_tray_by_id("openshelf");
+    }
     if offline {
         services.search_cancel.lock().await.cancel();
         services.downloads.stop().await;
     }
+    services.http.set_offline(offline);
     Ok(())
 }
 #[tauri::command]
-pub async fn start_download(state: State<'_, AppState>, id: String) -> Result<()> {
-    let services = services(&state)?;
+pub async fn start_download(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    chapters: Option<Vec<usize>>,
+) -> Result<()> {
+    let services = services(&state).await?;
     if services.storage.library.lock().await.preferences.offline {
         return Err(AppError::new(
             "offline",
@@ -123,29 +145,27 @@ pub async fn start_download(state: State<'_, AppState>, id: String) -> Result<()
         ));
     }
     let book = services.catalog.detail(&id).await?;
-    services
-        .storage
-        .transaction(|library| {
-            if !library.saved.contains(&id) {
-                library.saved.push(id.clone());
-            }
-            Ok(())
-        })
-        .await?;
-    let _ = services.catalog.cover(&id).await;
-    services.downloads.start(book).await
+    services.downloads.start(book, chapters, Some(app)).await
+}
+#[tauri::command]
+pub async fn get_editions(state: State<'_, AppState>, id: String) -> Result<Vec<Book>> {
+    services(&state).await?.catalog.editions(&id).await
+}
+#[tauri::command]
+pub async fn pause_download(state: State<'_, AppState>, id: String) -> Result<()> {
+    services(&state).await?.downloads.pause(&id).await
 }
 #[tauri::command]
 pub async fn cancel_download(state: State<'_, AppState>, id: String) -> Result<()> {
-    services(&state)?.downloads.cancel(&id).await
+    services(&state).await?.downloads.remove(&id, false).await
 }
 #[tauri::command]
 pub async fn delete_download(state: State<'_, AppState>, id: String) -> Result<()> {
-    services(&state)?.downloads.delete(&id).await
+    services(&state).await?.downloads.remove(&id, true).await
 }
 #[tauri::command]
 pub async fn get_downloads(state: State<'_, AppState>) -> Result<Vec<Download>> {
-    Ok(services(&state)?.downloads.list().await)
+    Ok(services(&state).await?.downloads.list().await)
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -158,8 +178,9 @@ pub async fn prepare_track(
     state: State<'_, AppState>,
     id: String,
     track: usize,
+    processing: Option<bool>,
 ) -> Result<Playback> {
-    let services = services(&state)?;
+    let services = services(&state).await?;
     let book = services.catalog.detail(&id).await?;
     let chapter = book
         .tracks
@@ -168,7 +189,16 @@ pub async fn prepare_track(
     if let Some(path) = services.storage.local_track(&id, chapter).await {
         // WebKitGTK's media loader rejects custom URI schemes. Its local HTTP
         // fallback reads the same validated file without buffering the chapter.
-        if cfg!(target_os = "linux") {
+        if cfg!(target_os = "linux")
+            || processing.unwrap_or(false)
+            || services
+                .storage
+                .library
+                .lock()
+                .await
+                .book_directories
+                .contains_key(&id)
+        {
             let origin = services.media_origin.read().await.clone();
             return Ok(Playback {
                 kind: "local".into(),
@@ -200,7 +230,7 @@ pub async fn edit_book(
     author: String,
     reset: bool,
 ) -> Result<Book> {
-    let services = services(&state)?;
+    let services = services(&state).await?;
     if !reset && (title.trim().is_empty() || title.len() > 500 || author.len() > 500) {
         return Err(AppError::invalid(
             "Enter a title and keep each field under 500 characters.",
@@ -236,7 +266,7 @@ pub async fn edit_book(
 }
 #[tauri::command]
 pub async fn set_cover(state: State<'_, AppState>, id: String, bytes: Vec<u8>) -> Result<Book> {
-    let services = services(&state)?;
+    let services = services(&state).await?;
     services.storage.book(&id).await?;
     if bytes.len() > 12 * 1024 * 1024 {
         return Err(AppError::invalid("Choose a cover smaller than 12 MB."));
@@ -265,27 +295,43 @@ pub async fn set_cover(state: State<'_, AppState>, id: String, bytes: Vec<u8>) -
 }
 #[tauri::command]
 pub async fn set_bookmark(state: State<'_, AppState>, mut bookmark: Bookmark) -> Result<Bookmark> {
-    let services = services(&state)?;
+    let services = services(&state).await?;
     let book = services.storage.book(&bookmark.book_id).await?;
     if bookmark.track >= book.tracks.len()
         || !bookmark.position.is_finite()
         || bookmark.position < 0.0
         || bookmark.label.len() > 200
+        || bookmark.note.len() > 16000
+        || bookmark.tags.len() > 24
+        || bookmark.tags.iter().any(|t| t.len() > 100)
     {
         return Err(AppError::invalid("Invalid bookmark."));
     }
-    bookmark.id = uuid::Uuid::new_v4().to_string();
+
     services
         .storage
         .transaction(|library| {
-            library.bookmarks.push(bookmark.clone());
+            if bookmark.id.is_empty() {
+                bookmark.id = uuid::Uuid::new_v4().to_string();
+                bookmark.created_at = timestamp();
+                library.bookmarks.push(bookmark.clone());
+            } else {
+                let original = library
+                    .bookmarks
+                    .iter_mut()
+                    .find(|b| b.id == bookmark.id && b.book_id == bookmark.book_id)
+                    .ok_or_else(|| AppError::invalid("Bookmark not found."))?;
+                bookmark.created_at = original.created_at;
+                *original = bookmark.clone();
+            }
             Ok(bookmark)
         })
         .await
 }
 #[tauri::command]
 pub async fn remove_bookmark(state: State<'_, AppState>, id: String) -> Result<()> {
-    services(&state)?
+    services(&state)
+        .await?
         .storage
         .transaction(|library| {
             library.bookmarks.retain(|b| b.id != id);

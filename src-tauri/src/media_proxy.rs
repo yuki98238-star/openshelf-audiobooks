@@ -9,6 +9,7 @@ use axum::{
     routing::get,
     Router,
 };
+use futures_util::StreamExt;
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::net::TcpListener;
@@ -30,6 +31,37 @@ pub async fn start(services: Arc<Services>) -> Result<String> {
 async fn stream(
     State(services): State<Arc<Services>>,
     Path((token, book_id, index)): Path<(String, String, usize)>,
+    headers: HeaderMap,
+    method: Method,
+) -> Response<Body> {
+    let origin = headers.get(header::ORIGIN).cloned();
+    if let Some(value) = &origin {
+        if !allowed_origin(value.to_str().unwrap_or_default()) {
+            return failure(StatusCode::FORBIDDEN, "Origin not allowed");
+        }
+    }
+    let mut response = serve(services, token, book_id, index, headers, method).await;
+    if let Some(value) = origin {
+        response
+            .headers_mut()
+            .insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, value);
+        response
+            .headers_mut()
+            .insert(header::VARY, header::HeaderValue::from_static("Origin"));
+    }
+    response
+}
+fn allowed_origin(origin: &str) -> bool {
+    matches!(
+        origin,
+        "tauri://localhost" | "http://tauri.localhost" | "https://tauri.localhost"
+    ) || (cfg!(debug_assertions) && origin == "http://127.0.0.1:1420")
+}
+async fn serve(
+    services: Arc<Services>,
+    token: String,
+    book_id: String,
+    index: usize,
     headers: HeaderMap,
     method: Method,
 ) -> Response<Body> {
@@ -55,6 +87,7 @@ async fn stream(
     if services.storage.library.lock().await.preferences.offline {
         return failure(StatusCode::SERVICE_UNAVAILABLE, "Offline mode is enabled");
     }
+    let network = services.http.network();
     let upstream = match services
         .http
         .request(&track.url, false, range, method == Method::HEAD)
@@ -82,7 +115,11 @@ async fn stream(
     let body = if method == Method::HEAD {
         Body::empty()
     } else {
-        Body::from_stream(upstream.bytes_stream())
+        Body::from_stream(
+            upstream
+                .bytes_stream()
+                .take_until(network.cancelled_owned()),
+        )
     };
     response
         .body(body)
@@ -213,5 +250,61 @@ mod tests {
         assert_eq!(byte_range(Some("bytes=7-2"), 10), None);
         assert_eq!(byte_range(Some("bytes=-0"), 10), None);
         assert_eq!(byte_range(Some("bytes=0-2,4-8"), 10), None);
+    }
+
+    #[tokio::test]
+    async fn loopback_requires_token_and_trusted_webview_and_never_streams_remote_offline() {
+        use crate::models::{Book, Track};
+        let dir = tempfile::tempdir().unwrap();
+        let s = Services::open(dir.path().into()).await.unwrap();
+        let id = "ia:recording";
+        let track = Track {
+            id: "chapter".into(),
+            url: "https://archive.org/download/recording/one.mp3".into(),
+            size: 5,
+            ..Default::default()
+        };
+        s.storage
+            .remember(vec![Book {
+                id: id.into(),
+                tracks: vec![track.clone()],
+                ..Default::default()
+            }])
+            .await
+            .unwrap();
+        s.storage.library.lock().await.preferences.offline = true;
+        s.http.set_offline(true);
+        let origin = s.media_origin.read().await.clone();
+        let url = playback_url(&origin, &s.media_token, id, 0).unwrap();
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let foreign = client
+            .get(&url)
+            .header("Origin", "https://example.org")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(foreign.status(), 403);
+        assert!(!foreign
+            .headers()
+            .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN));
+        let invalid = playback_url(&origin, "wrong", id, 0).unwrap();
+        assert_eq!(client.get(invalid).send().await.unwrap().status(), 404);
+        assert_eq!(client.get(&url).send().await.unwrap().status(), 503);
+        s.storage.checked_folder(id, true).await.unwrap();
+        let path = s.storage.audio_path(id, &track.id).await;
+        tokio::fs::write(&path, b"audio").await.unwrap();
+        let local = client
+            .get(url)
+            .header("Origin", "tauri://localhost")
+            .header("Range", "bytes=2-4")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(local.status(), 206);
+        assert_eq!(
+            local.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN],
+            "tauri://localhost"
+        );
+        assert_eq!(local.bytes().await.unwrap().as_ref(), b"dio");
     }
 }

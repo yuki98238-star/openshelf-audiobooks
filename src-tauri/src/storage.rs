@@ -7,6 +7,41 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use tokio::{fs, io::AsyncWriteExt, sync::Mutex};
 
+pub const SCHEMA: u32 = 2;
+
+pub fn migrate(library: &mut Library) -> Result<()> {
+    if library.version > SCHEMA {
+        return Err(AppError::new(
+            "storage",
+            "This library was created by a newer version of OpenShelf.",
+        ));
+    }
+    if library.version < 2 {
+        // v1 recorded insertion order, but no actual save or bookmark dates.
+        for (index, id) in library.saved.iter().enumerate() {
+            library.added_at.entry(id.clone()).or_insert(index as u64);
+        }
+        library.version = 2;
+    }
+    Ok(())
+}
+
+pub async fn background<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|_| AppError::new("storage", "The background operation could not finish."))?
+}
+
+async fn serialize_library(library: Library) -> Result<(Library, Vec<u8>)> {
+    background(move || {
+        let bytes = serde_json::to_vec(&library)?;
+        Ok((library, bytes))
+    })
+    .await
+}
+
 pub struct Storage {
     pub root: PathBuf,
     pub library: Mutex<Library>,
@@ -18,16 +53,45 @@ impl Storage {
         }
         let path = root.join("library.json");
         let library = match fs::read(&path).await {
-            Ok(data) => serde_json::from_slice::<Library>(&data).map_err(|_| AppError::new("storage", "Your library file could not be read. It has been preserved; restore library.json from a backup before continuing."))?,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Library { version: 1, ..Library::default() },
+            Ok(data) => {
+                let (mut library, original) = background(move || {
+                    let library = serde_json::from_slice::<Library>(&data).map_err(|_| {
+                        AppError::new(
+                            "storage",
+                            "Your library file could not be read. The original has been preserved.",
+                        )
+                    })?;
+                    Ok((library, data))
+                })
+                .await?;
+                if library.version != SCHEMA {
+                    migrate(&mut library)?;
+                    let backup = root.join("library.pre-v2.json");
+                    // A user may have restored v1 and continued listening there.
+                    // Keep both snapshots, but don't duplicate one after a retry.
+                    match fs::read(&backup).await {
+                        Ok(bytes) if bytes == original => (),
+                        Ok(_) => {
+                            let name = format!("library.pre-v2-{}.json", uuid::Uuid::new_v4());
+                            atomic_write(&root.join(name), &original).await?;
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                            atomic_write(&backup, &original).await?;
+                        }
+                        Err(e) => return Err(e.into()),
+                    }
+                    let (updated, bytes) = serialize_library(library).await?;
+                    atomic_write(&path, &bytes).await?;
+                    library = updated;
+                }
+                library
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Library {
+                version: SCHEMA,
+                ..Library::default()
+            },
             Err(error) => return Err(error.into()),
         };
-        if library.version > 1 {
-            return Err(AppError::new(
-                "storage",
-                "This library was created by a newer version of OpenShelf.",
-            ));
-        }
         Ok(Self {
             root,
             library: Mutex::new(library),
@@ -40,7 +104,8 @@ impl Storage {
         let mut current = self.library.lock().await;
         let mut next = current.clone();
         let result = update(&mut next)?;
-        atomic_json(&self.root.join("library.json"), &next).await?;
+        let (next, bytes) = serialize_library(next).await?;
+        atomic_write(&self.root.join("library.json"), &bytes).await?;
         *current = next;
         Ok(result)
     }
@@ -83,14 +148,42 @@ impl Storage {
                 )
             })
     }
-    pub fn audio_path(&self, book: &str, track: &str) -> PathBuf {
-        self.root
-            .join("audio")
+    pub async fn audio_root(&self, book: &str) -> PathBuf {
+        self.library
+            .lock()
+            .await
+            .book_directories
+            .get(book)
+            .cloned()
+            .unwrap_or_else(|| self.root.join("audio"))
+    }
+    pub async fn audio_path(&self, book: &str, track: &str) -> PathBuf {
+        self.audio_root(book)
+            .await
             .join(key(book))
             .join(format!("{}.mp3", key(track)))
     }
+    pub async fn checked_folder(&self, book: &str, create: bool) -> Result<PathBuf> {
+        let root = self.audio_root(book).await;
+        let folder = root.join(key(book));
+        if create {
+            fs::create_dir_all(&folder).await?;
+        }
+        if fs::symlink_metadata(&folder)
+            .await?
+            .file_type()
+            .is_symlink()
+            || fs::canonicalize(&folder).await?.parent()
+                != Some(fs::canonicalize(&root).await?.as_path())
+        {
+            return Err(AppError::invalid(
+                "The book folder is outside your download directory.",
+            ));
+        }
+        Ok(folder)
+    }
     pub async fn local_track(&self, book: &str, track: &Track) -> Option<PathBuf> {
-        let path = self.audio_path(book, &track.id);
+        let path = self.audio_path(book, &track.id).await;
         let metadata = fs::symlink_metadata(&path).await.ok()?;
         if !metadata.is_file()
             || metadata.file_type().is_symlink()
@@ -100,19 +193,29 @@ impl Storage {
             return None;
         }
         let canonical = fs::canonicalize(&path).await.ok()?;
-        let root = fs::canonicalize(self.root.join("audio")).await.ok()?;
+        let root = fs::canonicalize(self.audio_root(book).await)
+            .await
+            .ok()?
+            .join(key(book));
         canonical.starts_with(root).then_some(canonical)
     }
-    pub async fn read_cache<T: DeserializeOwned>(&self, name: &str) -> Option<T> {
+    pub async fn read_cache<T: DeserializeOwned + Send + 'static>(&self, name: &str) -> Option<T> {
         let bytes = fs::read(self.root.join("cache").join(format!("{}.json", key(name))))
             .await
             .ok()?;
-        serde_json::from_slice(&bytes).ok()
+        background(move || Ok(serde_json::from_slice(&bytes)?))
+            .await
+            .ok()
     }
-    pub async fn write_cache<T: Serialize>(&self, name: &str, data: &T) -> Result<()> {
-        atomic_json(
+    pub async fn write_cache<T: Serialize + Send + 'static>(
+        &self,
+        name: &str,
+        data: T,
+    ) -> Result<()> {
+        let bytes = background(move || Ok(serde_json::to_vec(&data)?)).await?;
+        atomic_write(
             &self.root.join("cache").join(format!("{}.json", key(name))),
-            data,
+            &bytes,
         )
         .await
     }
@@ -153,6 +256,11 @@ pub async fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
         file.sync_all().await?;
         drop(file);
         fs::rename(&temp, path).await?;
+        #[cfg(unix)]
+        if let Ok(directory) = fs::File::open(parent).await {
+            // The rename is committed even on filesystems without directory fsync.
+            let _ = directory.sync_all().await;
+        }
         Ok::<(), AppError>(())
     }
     .await;
@@ -211,12 +319,96 @@ mod tests {
             size: 10,
             ..Track::default()
         };
-        let path = store.audio_path("../book", &track.id);
+        let path = store.audio_path("../book", &track.id).await;
         assert!(path.starts_with(dir.path().join("audio")));
         fs::create_dir_all(path.parent().unwrap()).await.unwrap();
         fs::write(&path, b"bad").await.unwrap();
         assert!(store.local_track("../book", &track).await.is_none());
         fs::write(&path, b"0123456789").await.unwrap();
         assert!(store.local_track("../book", &track).await.is_some());
+    }
+
+    #[tokio::test]
+    async fn migration_preserves_original_and_reopens_idempotently() {
+        let dir = tempfile::tempdir().unwrap();
+        let original=br#"{"version":1,"saved":["ia:a"],"preferences":{"volume":0.45,"offline":true},"lastBook":"ia:a","progress":{"ia:a":{"track":1,"position":23.125}},"bookmarks":[{"id":"one","bookId":"ia:a","track":1,"position":6.2,"label":"Passage"}]}"#;
+        let path = dir.path().join("library.json");
+        fs::write(&path, original).await.unwrap();
+        for _ in 0..2 {
+            let store = Storage::open(dir.path().into()).await.unwrap();
+            let l = store.library.lock().await;
+            assert_eq!(l.version, 2);
+            assert!(l.preferences.offline);
+            assert_eq!(l.preferences.volume, 0.45);
+            assert_eq!(l.preferences.rewind, 15);
+            assert_eq!(l.progress["ia:a"].position, 23.125);
+            assert_eq!(l.bookmarks[0].label, "Passage");
+            assert_eq!(l.bookmarks[0].created_at, 0);
+            assert_eq!(
+                fs::read(dir.path().join("library.pre-v2.json"))
+                    .await
+                    .unwrap(),
+                original
+            );
+        }
+        for bad in [b"bad".as_slice(), br#"{"version":99}"#] {
+            fs::write(&path, bad).await.unwrap();
+            assert!(Storage::open(dir.path().into()).await.is_err());
+            assert_eq!(fs::read(&path).await.unwrap(), bad);
+        }
+    }
+
+    #[tokio::test]
+    async fn upgrading_again_preserves_both_distinct_v1_snapshots() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.json");
+        let first = br#"{"version":1,"saved":["ia:first"]}"#;
+        let second = br#"{"version":1,"saved":["ia:first","ia:second"]}"#;
+        for data in [first.as_slice(), second] {
+            fs::write(&path, data).await.unwrap();
+            Storage::open(dir.path().into()).await.unwrap();
+        }
+        assert_eq!(
+            fs::read(dir.path().join("library.pre-v2.json"))
+                .await
+                .unwrap(),
+            first
+        );
+        let mut files = fs::read_dir(dir.path()).await.unwrap();
+        let mut copies = 0;
+        while let Some(entry) = files.next_entry().await.unwrap() {
+            if entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("library.pre-v2-")
+            {
+                assert_eq!(fs::read(entry.path()).await.unwrap(), second);
+                copies += 1;
+            }
+        }
+        assert_eq!(copies, 1);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn symlinked_recordings_and_book_folders_are_not_playable() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Storage::open(dir.path().into()).await.unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let track = Track {
+            id: "chapter".into(),
+            ..Default::default()
+        };
+        let path = store.audio_path("book", &track.id).await;
+        let original = outside.path().join(path.file_name().unwrap());
+        fs::write(&original, b"audio").await.unwrap();
+        let folder = store.checked_folder("book", true).await.unwrap();
+        fs::symlink(&original, &path).await.unwrap();
+        assert!(store.local_track("book", &track).await.is_none());
+        fs::remove_file(&path).await.unwrap();
+        fs::remove_dir(&folder).await.unwrap();
+        fs::symlink(outside.path(), folder).await.unwrap();
+        assert!(store.local_track("book", &track).await.is_none());
+        assert!(store.checked_folder("book", true).await.is_err());
     }
 }

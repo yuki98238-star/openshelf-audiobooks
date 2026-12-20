@@ -1,11 +1,14 @@
+import { windowList } from './virtual.js';
 import { call, asset } from './ipc.js';
-import { state, saved } from './state.js';
+import { state, saved, speedFor } from './state.js';
 import { el, bookHue, duration, listeningProgress } from './utils.js';
 import { icon } from './icons.js';
 export const actions = {};
 export function toast(message, error = false) {
+  const modal = document.querySelector('dialog[open] #modal-content');
   const node = el('div', `toast${error ? ' error' : ''}`, message);
-  document.querySelector('#toasts').append(node);
+  node.setAttribute('role', error ? 'alert' : 'status');
+  (modal || document.querySelector('#toasts')).append(node);
   setTimeout(() => node.remove(), error ? 10000 : 4500);
 }
 export function report(error) {
@@ -83,6 +86,15 @@ function showCover(container, path, source, title, retry) {
   image.decoding = 'auto';
   image.onload = () => {
     container.classList.add('has-art');
+    const surface = container.closest('.detail-header,.spotlight');
+    if (surface && !surface.querySelector('.ambient')) {
+      const tint = image.cloneNode();
+      tint.alt = '';
+      tint.className = 'ambient';
+      tint.setAttribute('aria-hidden', 'true');
+      surface.prepend(tint);
+    }
+    if (container.closest('#player-art')) actions.coverReady?.();
   };
   image.onerror = () => {
     image.remove();
@@ -154,7 +166,7 @@ export function bookCard(book) {
     meta.append(badge);
   }
   if (progress) {
-    const { percent, label } = listeningProgress(book, progress);
+    const { percent, label } = listeningProgress(book, progress, speedFor(book.id));
     const bar = el('div', 'progress-bar'),
       fill = el('span');
     fill.style.width = percent + '%';
@@ -168,7 +180,8 @@ export function bookCard(book) {
 }
 export function grid(books) {
   const node = el('div', 'book-grid');
-  books.forEach((book) => node.append(bookCard(book)));
+  node.addEventListener('rows-mounted', () => actions.syncPlaying?.());
+  windowList(node, books, bookCard);
   return node;
 }
 export function skeleton(count = 12) {

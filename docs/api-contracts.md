@@ -31,3 +31,27 @@ Artwork is never sourced through a broad image search. Use a designated LibriVox
 Metadata and artwork reads have byte limits and timeouts. Media bodies have connection/read timeouts without an inappropriate short total timeout for long recordings. The shared outbound governor permits one start per 400 ms, burst one. A separate serialized search schedule enforces two seconds between external search dispatches, including redirects and retries. 429/503 set a shared cooldown; retry delay is the maximum of Retry-After and exponential delay plus jitter. Four attempts maximum. Long cooldowns return a user-facing retry time without sending early requests.
 
 Only HTTPS LibriVox/Archive provider URLs and Archive subdomains are accepted. Redirect targets are checked before following. Images are cached locally; no external frontend fetches are used.
+
+## Comparing recordings
+
+The [LibriVox API](https://librivox.org/api/info) supports a leading caret for prefix searches. Comparing editions requests the normalized title as a prefix so titles with version suffixes can match. Results combine the first page and locally known entries. Matching uses the source title and author, keeps volume numbers, and discards catalog stubs without a recording or chapter URLs. Every recording retains its own download, progress and bookmark identifiers.
+
+Narrator and language queries use [Internet Archive advanced search](https://archive.org/advancedsearch.php). Narrator matching checks contributor and description text. It can miss uncredited readers or return a recording that mentions someone else. Chapter credits come from LibriVox sections or explicit reader credits in Archive file metadata. Generic artist fields can refer to the author.
+
+## Playback and desktop integration
+
+The [Web Audio API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API) supplies the optional processing graph. Playback stays on the HTML media element. Shortening quiet passages changes the rate temporarily. The chapter timer uses playback time divided by the current rate, while timed presets use the system clock.
+
+[Souvlaki](https://docs.rs/souvlaki/0.9.3/souvlaki/) connects to platform media controls. [Tauri shortcuts](https://v2.tauri.app/plugin/global-shortcut/) and the Wayland GlobalShortcuts portal handle opt-in desktop key bindings. [Tauri tray menus](https://v2.tauri.app/learn/system-tray/) expose Show, Play / Pause and Quit. The Linux build checks for an indicator library and a tray host before hiding its window.
+
+## OpenShelf 0.3.0 commands
+
+The main window has 11 additional commands. [Rust registration](../src-tauri/src/lib.rs), the [build manifest](../src-tauri/build.rs) and [window permissions](../src-tauri/capabilities/main.json) list the same 27 commands in total. The frontend sends book IDs and chapter indexes to Rust. Native pickers handle user-selected locations.
+
+| Module | New commands | Behavior |
+| --- | --- | --- |
+| [Catalog and transfers](../src-tauri/src/commands.rs) | `get_editions`, `pause_download` | Compare recordings or stop a transfer while retaining partial files. Use `start_download` to resume. |
+| [Library](../src-tauri/src/collections.rs) | `set_collections`, `reset_progress` | Save shelves, Up Next and per-book speeds in one transaction, or clear a book’s progress. |
+| [Storage](../src-tauri/src/collections.rs) | `storage_info`, `choose_directory` | Measure cover, cache and audio usage. Select a base directory for future transfers or return to the app folder. |
+| [Portability](../src-tauri/src/collections.rs) | `export_data`, `import_backup` | Export notes or a portable library and restore a validated JSON backup. See [data and recovery](desktop-upgrade.md). |
+| [Desktop](../src-tauri/src/desktop.rs) | `media_status`, `configure_keys`, `minimize_to_tray` | Update system media controls, apply saved shortcuts and manage the tray menu. The `media-action` event carries transport commands to the player. |

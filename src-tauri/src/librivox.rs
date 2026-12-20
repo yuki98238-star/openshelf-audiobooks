@@ -7,7 +7,7 @@ use serde_json::Value;
 
 pub fn parse_book(value: &Value) -> Result<Book> {
     let lv_id = text(&value["id"]);
-    if lv_id.is_empty() {
+    if !valid_identifier(&lv_id) {
         return Err(AppError::new(
             "metadata",
             "The catalog entry has no recording identifier.",
@@ -54,15 +54,26 @@ pub fn parse_book(value: &Value) -> Result<Book> {
                 .map(|r| {
                     r.iter()
                         .map(|r| clean_text(&text(&r["display_name"])))
+                        .filter(|name| !name.is_empty())
                         .collect()
                 })
                 .unwrap_or_default();
+            let id = text(&section["id"]);
+            let title = clean_text(&text(&section["title"]));
             tracks.push(Track {
-                id: text(&section["id"]),
+                id: if id.is_empty() {
+                    url.as_str().to_owned()
+                } else {
+                    id
+                },
                 number: text(&section["section_number"])
                     .parse()
                     .unwrap_or(index + 1),
-                title: clean_text(&text(&section["title"])),
+                title: if title.is_empty() {
+                    format!("Chapter {}", index + 1)
+                } else {
+                    title
+                },
                 readers,
                 duration: seconds(&section["playtime"]),
                 url: url.into(),
@@ -108,6 +119,7 @@ pub fn parse_book(value: &Value) -> Result<Book> {
         source_url: text(&value["url_librivox"]),
         tracks,
         detailed: false,
+        released: text(&value["catalog_date"]),
     })
 }
 pub fn archive_identifier(raw: &str) -> Option<String> {
@@ -169,10 +181,15 @@ pub fn parse_rss(bytes: &[u8], archive_id: &str) -> Result<Vec<Track>> {
                     "A feed chapter belongs to a different recording.",
                 ));
             }
+            let title = clean_text(&item.title);
             Ok(Track {
                 id: format!("rss-{}", index + 1),
                 number: index + 1,
-                title: clean_text(&item.title),
+                title: if title.is_empty() {
+                    format!("Chapter {}", index + 1)
+                } else {
+                    title
+                },
                 duration: seconds(&Value::String(item.duration)),
                 url: url.into(),
                 readers: vec![],

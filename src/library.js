@@ -1,3 +1,5 @@
+import { shelfEditor } from './organization.js';
+import { openModal, closeModal } from './ui.js';
 import { state, saved } from './state.js';
 import { call } from './ipc.js';
 import { el, bytes, duration, progressPercent } from './utils.js';
@@ -15,16 +17,52 @@ import {
 } from './ui.js';
 export async function toggleSaved(id) {
   const next = !saved(id);
-  await call('save_book', { id, saved: next });
+  const old = state.library.saved;
   state.library.saved = state.library.saved.filter((value) => value !== id);
   if (next) state.library.saved.push(id);
+  actions.updateCounts();
+  try {
+    await call('save_book', { id, saved: next });
+  } catch (error) {
+    state.library.saved = old;
+    actions.updateCounts();
+    throw error;
+  }
+  if (next) state.library.addedAt[id] = Math.floor(Date.now() / 1000);
+  else
+    for (const shelf of state.library.shelves)
+      shelf.books = shelf.books.filter((value) => value !== id);
   actions.updateCounts();
   actions.savedChanged();
   toast(next ? 'Added to your library.' : 'Removed from your saved library.');
 }
 export function libraryPage() {
   const page = el('div');
-  page.append(heading('My books'));
+  const head = heading('Library');
+  head.append(button('New shelf', 'plus', () => shelfEditor(), 'secondary'));
+  page.append(head);
+  const shelves = el('div', 'shelf-picker');
+  const active = state.library.shelves.find((s) => s.id === state.shelfId);
+  if (state.library.shelves.length) {
+    for (const shelf of [{ id: '', name: 'All shelves' }, ...state.library.shelves]) {
+      const tab = button(
+        shelf.name,
+        null,
+        () => {
+          state.shelfId = shelf.id;
+          state.libraryFilter = 'all';
+          actions.render();
+        },
+        'tab',
+      );
+      tab.classList.toggle('active', state.shelfId === shelf.id);
+      tab.setAttribute('aria-pressed', state.shelfId === shelf.id);
+      shelves.append(tab);
+    }
+    if (active)
+      shelves.append(button('Edit shelf', 'edit', () => shelfEditor(null, active), 'text-only'));
+    page.append(shelves);
+  }
   const toolbar = el('div', 'library-toolbar'),
     tabs = el('div', 'tabs');
   for (const [value, label] of [
@@ -32,8 +70,10 @@ export function libraryPage() {
     ['unread', 'Not started'],
     ['progress', 'In progress'],
     ['finished', 'Finished'],
+    ['downloaded', 'Downloaded'],
   ]) {
     const tab = el('button', `tab ${state.libraryFilter === value ? 'active' : ''}`, label);
+    tab.setAttribute('aria-pressed', state.libraryFilter === value);
     tab.onclick = () => {
       state.libraryFilter = value;
       actions.render();
@@ -43,7 +83,7 @@ export function libraryPage() {
   toolbar.append(tabs);
   const search = el('input');
   search.type = 'search';
-  search.placeholder = 'Filter your library';
+  search.placeholder = 'Books, voices, notes…';
   search.setAttribute('aria-label', 'Filter your library');
   search.value = state.librarySearch;
   search.oninput = () => {
@@ -54,7 +94,8 @@ export function libraryPage() {
   const select = el('select', 'sort-select');
   select.setAttribute('aria-label', 'Sort my books');
   for (const [value, label] of [
-    ['recent', 'Recent'],
+    ['recent', 'Last played'],
+    ['added', 'Date added'],
     ['title', 'Title A–Z'],
     ['author', 'Author'],
     ['length', 'Longest'],
@@ -79,25 +120,43 @@ export function libraryPage() {
   const list = el('div');
   page.append(list);
   function draw() {
-    const ids = ['all', 'unread'].includes(state.libraryFilter)
-      ? state.library.saved.slice().reverse()
-      : Object.keys(state.library.progress);
+    const ids = active
+      ? active.books
+      : state.libraryFilter === 'downloaded'
+        ? state.downloads.filter((d) => d.finishedTracks > 0).map((d) => d.bookId)
+        : ['progress', 'finished'].includes(state.libraryFilter)
+          ? Object.keys(state.library.progress)
+          : state.library.saved.slice().reverse();
+    const query = state.librarySearch.trim().toLocaleLowerCase();
+    const passages = new Set(
+      state.library.bookmarks
+        .filter((m) => [m.label, m.note, ...m.tags].join(' ').toLocaleLowerCase().includes(query))
+        .map((m) => m.bookId),
+    );
     const books = ids
       .map((id) => state.books.get(id))
       .filter(Boolean)
       .filter((book) => {
         const progress = state.library.progress[book.id];
+        const status = {
+          all: true,
+          unread: !progress,
+          finished: progress?.completed,
+          progress: progress && !progress.completed,
+          downloaded: state.downloads.some((d) => d.bookId === book.id && d.finishedTracks > 0),
+        };
         return (
-          (state.libraryFilter === 'all' ||
-            (state.libraryFilter === 'unread'
-              ? !progress
-              : state.libraryFilter === 'finished'
-                ? progress?.completed
-                : progress && !progress.completed)) &&
-          `${book.title} ${book.author}`.toLowerCase().includes(state.librarySearch.toLowerCase())
+          status[state.libraryFilter] &&
+          (passages.has(book.id) ||
+            [book.title, book.author, ...book.readers]
+              .join(' ')
+              .toLocaleLowerCase()
+              .includes(query))
         );
       });
     books.sort((a, b) => {
+      if (state.librarySort === 'added')
+        return (state.library.addedAt[b.id] || 0) - (state.library.addedAt[a.id] || 0);
       if (state.librarySort === 'title') return a.title.localeCompare(b.title);
       if (state.librarySort === 'author') return a.author.localeCompare(b.author);
       if (state.librarySort === 'length') return b.duration - a.duration;
@@ -116,17 +175,23 @@ export function libraryPage() {
         : empty(
             state.librarySearch
               ? 'No matches on this shelf'
-              : state.libraryFilter === 'finished'
-                ? 'No finished books yet'
-                : state.libraryFilter === 'unread'
-                  ? 'No unstarted books'
-                  : state.libraryFilter === 'progress'
-                    ? 'No books in progress'
-                    : 'No saved books yet',
+              : state.libraryFilter === 'downloaded'
+                ? 'No downloads on this shelf'
+                : active && !active.books.length
+                  ? 'This shelf is empty'
+                  : state.libraryFilter === 'finished'
+                    ? 'No finished books yet'
+                    : state.libraryFilter === 'unread'
+                      ? 'No unstarted books'
+                      : state.libraryFilter === 'progress'
+                        ? 'No books in progress'
+                        : 'No saved books yet',
             state.librarySearch
               ? 'Try another author or title.'
               : ['all', 'unread'].includes(state.libraryFilter)
-                ? 'Use the plus on a cover to save it here.'
+                ? active
+                  ? 'Open a book and choose Add to shelf.'
+                  : 'Use the plus on a cover to save it here.'
                 : 'Your listening progress is saved automatically, even when you close the app.',
             'library',
             () => actions.navigate('discover'),
@@ -137,10 +202,55 @@ export function libraryPage() {
   draw();
   return page;
 }
-export async function beginDownload(id) {
-  await call('start_download', { id });
+export function chooseChapters(book) {
+  const modal = openModal('Download chapters');
+  const job = state.downloads.find((d) => d.bookId === book.id);
+  const list = el('div', 'select-chapters');
+  const selections = [];
+  book.tracks.forEach((track, index) => {
+    const label = el('label', 'check-label');
+    const box = el('input');
+    box.type = 'checkbox';
+    box.disabled = !!job?.chapters[index]?.complete;
+    box.checked = box.disabled;
+    selections.push(box);
+    label.append(
+      box,
+      document.createTextNode(
+        track.title + ' · ' + (box.disabled ? 'Downloaded' : duration(track.duration)),
+      ),
+    );
+    list.append(label);
+  });
+  const footer = el('div', 'modal-actions');
+  footer.append(
+    button(
+      'Select all',
+      null,
+      () => {
+        for (const box of selections) box.checked = true;
+      },
+      'text-only',
+    ),
+    button(
+      'Download selected',
+      'download',
+      async () => {
+        const selected = selections.flatMap((box, i) => (box.checked && !box.disabled ? [i] : []));
+        if (!selected.length) throw new Error('Choose at least one available chapter.');
+        await beginDownload(book.id, selected);
+        closeModal();
+      },
+      'primary',
+    ),
+  );
+  modal.append(list, footer);
+}
+export async function beginDownload(id, chapters = null) {
+  await call('start_download', { id, chapters });
   if (!saved(id)) {
     state.library.saved.push(id);
+    state.library.addedAt[id] = Math.floor(Date.now() / 1000);
     actions.savedChanged();
   }
   await refreshDownloads();
@@ -150,10 +260,68 @@ export async function beginDownload(id) {
 }
 export async function refreshDownloads() {
   const jobs = await call('get_downloads');
-  const changed = JSON.stringify(jobs) !== JSON.stringify(state.downloads);
+  const prev = state.downloads;
   state.downloads = jobs;
   actions.updateCounts();
-  if (changed && ['downloads', 'detail'].includes(state.route)) actions.render();
+  let structure = jobs.length !== prev.length;
+  for (const job of jobs) {
+    const old = prev.find((item) => item.bookId === job.bookId);
+    const wasActive = ['downloading', 'queued'].includes(old?.status);
+    if (
+      old?.status !== job.status ||
+      old?.finishedTracks !== job.finishedTracks ||
+      old?.error !== job.error
+    ) {
+      structure = true;
+      if (wasActive && ['complete', 'partial'].includes(job.status))
+        toast(job.title + ' is ready offline.');
+      if (job.error && old?.error !== job.error) toast(job.error, job.status === 'error');
+    }
+  }
+  if (structure) actions.downloadsChanged();
+  if (structure && ['downloads', 'detail'].includes(state.route)) {
+    const open = [...document.querySelectorAll('.download-row details[open]')].map(
+      (d) => d.closest('article').dataset.id,
+    );
+    const focus = document.activeElement?.closest('.download-row');
+    const label = document.activeElement?.textContent;
+    const scroll = document.querySelector('#chapter-area .chapter-list')?.scrollTop;
+    actions.render();
+    const list = document.querySelector('#chapter-area .chapter-list');
+    if (list && scroll) list.scrollTop = scroll;
+    for (const row of document.querySelectorAll('.download-row')) {
+      if (open.includes(row.dataset.id) && row.querySelector('details'))
+        row.querySelector('details').open = true;
+      if (focus && focus.dataset.id === row.dataset.id)
+        [...row.querySelectorAll('button')]
+          .find((b) => b.textContent === label)
+          ?.focus({ preventScroll: true });
+    }
+  } else if (state.route === 'downloads') {
+    for (const row of document.querySelectorAll('.download-row')) {
+      const job = jobs.find((j) => j.bookId === row.dataset.id);
+      if (!job) continue;
+      const fill = row.querySelector('.progress-bar span');
+      if (fill && job.total)
+        fill.style.width = Math.min(100, (job.received / job.total) * 100) + '%';
+      for (const bar of row.querySelectorAll('progress')) {
+        const status = job.chapters[bar.dataset.index];
+        if (status) {
+          bar.max = status.total || 1;
+          bar.value = status.received;
+        }
+      }
+      const stats = row.querySelector('.download-info p');
+      if (job.status !== 'complete')
+        stats.textContent =
+          job.finishedTracks +
+          ' of ' +
+          job.totalTracks +
+          ' chapters · ' +
+          bytes(job.received) +
+          (job.total ? ' of ' + bytes(job.total) : '');
+    }
+  }
 }
 export function downloadsPage() {
   const page = el('div');
@@ -182,6 +350,7 @@ export function downloadsPage() {
   for (const job of state.downloads) {
     const book = state.books.get(job.bookId);
     const row = el('article', 'download-row');
+    row.dataset.id = job.bookId;
     if (book) {
       const open = el('button', 'art-button');
       open.title = book.title;
@@ -211,6 +380,24 @@ export function downloadsPage() {
     fill.style.width = `${job.status === 'complete' ? 100 : Math.min(100, job.total ? (job.received / job.total) * 100 : (job.finishedTracks / Math.max(1, job.totalTracks)) * 100)}%`;
     bar.append(fill);
     if (job.status !== 'complete') info.append(bar);
+    if (book && job.status !== 'complete') {
+      const details = el('details', 'download-chapters');
+      details.append(el('summary', '', 'Chapter progress'));
+      for (const [index, status] of Object.entries(job.chapters)) {
+        const label = el(
+          'label',
+          '',
+          book.tracks[index]?.title || 'Chapter ' + (Number(index) + 1),
+        );
+        const progress = el('progress');
+        progress.max = status.total || 1;
+        progress.value = status.complete ? progress.max : status.received;
+        progress.dataset.index = index;
+        label.append(progress);
+        details.append(label);
+      }
+      info.append(details);
+    }
     if (job.error) info.append(el('div', 'download-error', job.error));
     row.append(info);
     const statuses = {
@@ -218,23 +405,50 @@ export function downloadsPage() {
       downloading: 'Downloading',
       paused: 'Paused',
       complete: 'Ready offline',
+      partial: 'Partly downloaded',
       error: 'Needs attention',
     };
     row.append(el('span', 'download-status', statuses[job.status] || job.status));
     const controls = el('div', 'download-actions');
+    if (['downloading', 'queued', 'paused', 'error'].includes(job.status)) {
+      controls.append(
+        button(
+          'Cancel',
+          null,
+          () =>
+            confirmAction(
+              'Cancel this download?',
+              'Incomplete files will be removed. Finished chapters stay available.',
+              async () => {
+                await call('cancel_download', { id: job.bookId });
+                await refreshDownloads();
+              },
+              'Cancel download',
+            ),
+          'text-only',
+        ),
+      );
+    }
     if (['downloading', 'queued'].includes(job.status)) {
       controls.append(
         button('Pause', 'pause', async () => {
-          await call('cancel_download', { id: job.bookId });
-          toast('Pausing download…');
+          await call('pause_download', { id: job.bookId });
+          await refreshDownloads();
         }),
       );
     } else {
       controls.append(
         button(
-          job.status === 'complete' ? 'Listen' : 'Resume',
+          job.status === 'complete'
+            ? 'Listen'
+            : job.status === 'partial'
+              ? 'Get remaining'
+              : 'Resume',
           job.status === 'complete' ? 'play' : 'download',
-          () => (job.status === 'complete' ? actions.play(job.bookId) : beginDownload(job.bookId)),
+          () =>
+            job.status === 'complete'
+              ? actions.play(job.bookId)
+              : beginDownload(job.bookId, job.status === 'partial' ? null : job.selected),
           'secondary',
         ),
       );
@@ -259,55 +473,5 @@ export function downloadsPage() {
     list.append(row);
   }
   page.append(list);
-  return page;
-}
-export function bookmarksPage() {
-  const page = el('div');
-  page.append(heading('Bookmarks', 'Saved passages, newest first'));
-  if (!state.library.bookmarks.length) {
-    page.append(
-      empty(
-        'Keep a moment for later',
-        'Use the bookmark button in the player to save a passage, a thought, or a favorite chapter.',
-        'bookmark',
-        () => actions.navigate('discover'),
-      ),
-    );
-    return page;
-  }
-  for (const mark of [...state.library.bookmarks].reverse()) {
-    const book = state.books.get(mark.bookId),
-      row = el('article', 'bookmark-row');
-    row.append(book ? artwork(book) : icon('bookmark'));
-    const info = el('div', 'bookmark-info');
-    info.append(
-      el('h3', '', mark.label),
-      el('p', '', book ? `${book.title} · ${book.author}` : 'Saved audiobook'),
-    );
-    row.append(
-      info,
-      button(
-        'Play from here',
-        'play',
-        () => actions.play(mark.bookId, mark.track, mark.position),
-        'primary',
-      ),
-    );
-    const remove = el('button', 'icon-button');
-    remove.append(icon('trash'));
-    remove.title = 'Remove bookmark';
-    remove.setAttribute('aria-label', 'Remove bookmark');
-    remove.onclick = async () => {
-      try {
-        await call('remove_bookmark', { id: mark.id });
-        state.library.bookmarks = state.library.bookmarks.filter((b) => b.id !== mark.id);
-        actions.render();
-      } catch (error) {
-        report(error);
-      }
-    };
-    row.append(remove);
-    page.append(row);
-  }
   return page;
 }

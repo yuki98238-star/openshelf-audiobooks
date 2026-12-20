@@ -1,7 +1,9 @@
 #![forbid(unsafe_code)]
 pub mod archive;
 pub mod catalog;
+pub mod collections;
 pub mod commands;
+pub mod desktop;
 pub mod downloads;
 pub mod error;
 pub mod http_client;
@@ -26,8 +28,9 @@ impl Services {
     pub async fn open(root: std::path::PathBuf) -> error::Result<Arc<Self>> {
         let http = Arc::new(http_client::HttpClient::new()?);
         let storage = Arc::new(storage::Storage::open(root).await?);
+        http.set_offline(storage.library.lock().await.preferences.offline);
         let downloads =
-            Arc::new(downloads::DownloadManager::new(http.clone(), storage.clone()).await);
+            Arc::new(downloads::DownloadManager::new(http.clone(), storage.clone()).await?);
         let services = Arc::new(Self {
             catalog: catalog::Catalog::new(http.clone(), storage.clone()),
             http,
@@ -42,7 +45,8 @@ impl Services {
     }
 }
 pub struct AppState {
-    services: error::Result<Arc<Services>>,
+    root: error::Result<std::path::PathBuf>,
+    services: tokio::sync::OnceCell<error::Result<Arc<Services>>>,
 }
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -56,18 +60,34 @@ pub fn run() {
     }));
     builder
         .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
-            let services = match app.path().app_local_data_dir() {
-                Ok(root) => tauri::async_runtime::block_on(Services::open(root)),
-                Err(_) => Err(error::AppError::new(
+            let root = app.path().app_local_data_dir().map_err(|_| {
+                error::AppError::new(
                     "storage",
                     "OpenShelf could not locate your application data folder.",
-                )),
-            };
-            app.manage(AppState { services });
+                )
+            });
+            app.manage(AppState {
+                root,
+                services: Default::default(),
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::get_editions,
+            commands::pause_download,
+            collections::set_collections,
+            collections::reset_progress,
+            collections::storage_info,
+            collections::choose_directory,
+            collections::export_data,
+            collections::import_backup,
+            desktop::media_status,
+            desktop::configure_keys,
+            desktop::minimize_to_tray,
             commands::bootstrap,
             commands::search_catalog,
             commands::get_book,

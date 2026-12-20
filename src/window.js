@@ -1,11 +1,18 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { icon } from './icons.js';
-import { native } from './ipc.js';
+import { state } from './state.js';
+import { native, call } from './ipc.js';
 export function setupWindow(onClose, report) {
   if (!native) return;
   const window = getCurrentWindow();
   let closing = false;
-  document.querySelector('#window-minimize').onclick = () => window.minimize().catch(report);
+  document.querySelector('#window-minimize').onclick = () =>
+    state.library.preferences.tray
+      ? call('minimize_to_tray').catch((error) => {
+          report(error);
+          window.minimize().catch(report);
+        })
+      : window.minimize().catch(report);
   const maximize = document.querySelector('#window-maximize');
   async function updateMaximize() {
     const full = await window.isMaximized();

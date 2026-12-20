@@ -68,6 +68,18 @@ def notices(item):
     files = license_files(path)
     if files:
         return files
+    # These exact crates declare an MIT license and its author in Cargo.toml,
+    # with no standalone text in the published sources. Provide the standard
+    # MIT grant alongside the original package manifest for attribution.
+    if (item["name"], item["version"]) in {
+        ("block", "0.1.6"), ("dispatch", "0.2.0"), ("malloc_buf", "0.0.6"),
+    } and item["license"] == "MIT" and item["authors"] == ["Steven Sheldon"]:
+        license_text = (root / "LICENSE").read_text().split("Permission is hereby granted", 1)[1]
+        return {
+            "LICENSE-MIT.txt": ("MIT License\n\nCopyright (c) Steven Sheldon\n\n"
+                                "Permission is hereby granted" + license_text).encode(),
+            "Cargo.toml": (path / "Cargo.toml").read_bytes(),
+        }
     if item["name"] == "libappindicator-sys":
         return license_files(package_dirs["libappindicator"])
     if item["license"] == "MPL-2.0":

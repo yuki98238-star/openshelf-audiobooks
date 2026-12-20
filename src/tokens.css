@@ -1,0 +1,106 @@
+:root {
+  --sans: 'DM Sans Variable', 'Segoe UI', sans-serif;
+  --serif: 'Source Serif 4 Variable', Georgia, serif;
+  --type-caption: 12px;
+  --type-small: 13px;
+  --type-body: 14px;
+  --type-label: 15px;
+  --type-title: 17px;
+  --type-section: clamp(22px, 1.8vw, 31px);
+  --type-display: clamp(32px, 2.9vw, 52px);
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+  --pill: 99px;
+  --blur: blur(26px);
+  --sidebar: clamp(220px, 16.7vw, 267px);
+  --bar: 76px;
+  --player: 98px;
+  --pad: clamp(24px, 2.55vw, 52px);
+  --gap: clamp(15px, 1.5vw, 28px);
+  --cols: 6;
+}
+:root,
+[data-theme='obsidian'] {
+  color-scheme: dark;
+  --base: #070a10;
+  --panel: #101725;
+  --side: #0b101a;
+  --raised: #162238;
+  --glow: #12223f;
+  --ink: #f5f7ff;
+  --muted: #b2bed3;
+  --dim: #9baac2;
+  --accent: #93c2ff;
+  --blue: #5799ff;
+  --line: #aecbff29;
+  --glass: #b1ceff10;
+  --tint: #438bff29;
+  --field: #101929;
+  --danger: #ffb5be;
+  --shadow: 0 16px 50px #0006;
+  --edge: inset 0 1px #ffffff09;
+  --track: #809bc25e;
+  --button: #205bca;
+  --button-end: #1549b1;
+  --ring: #92c8ff;
+  --thumb: #ffffff;
+}
+[data-theme='light'] {
+  color-scheme: light;
+  --base: #f6f8fc;
+  --panel: #ffffff;
+  --side: #edf1f8;
+  --raised: #ffffff;
+  --glow: #e5edfb;
+  --ink: #132238;
+  --muted: #415571;
+  --dim: #485e78;
+  --accent: #154eac;
+  --blue: #2361cf;
+  --line: #253e642e;
+  --glass: #3a60a00d;
+  --tint: #2463c918;
+  --field: #ffffff;
+  --danger: #a3213b;
+  --shadow: 0 12px 38px #1631571c;
+  --edge: inset 0 1px #fff9;
+  --track: #38588259;
+  --button: #1f59c6;
+  --button-end: #1746a1;
+  --ring: #0a51b8;
+  --thumb: #214880;
+}
+[data-theme='sepia'] {
+  color-scheme: light;
+  --base: #f2e9d9;
+  --panel: #f9f1e4;
+  --side: #e9decd;
+  --raised: #fff8eb;
+  --glow: #eee0cb;
+  --ink: #302723;
+  --muted: #574940;
+  --dim: #66564b;
+  --accent: #883f23;
+  --blue: #974832;
+  --line: #63473038;
+  --glass: #6943240c;
+  --tint: #a854281c;
+  --field: #fbf4e7;
+  --danger: #8f2032;
+  --shadow: 0 14px 44px #4c2d131a;
+  --edge: inset 0 1px #fff7;
+  --track: #79523866;
+  --button: #893f24;
+  --button-end: #71331f;
+  --ring: #923e1d;
+  --thumb: #78432b;
+}

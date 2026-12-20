@@ -63,6 +63,7 @@ pub fn summary(value: &Value) -> Result<Book> {
             })
             .take(8)
             .collect(),
+        released: text(&value["publicdate"]),
         duration: catalog_duration(&value["runtime"]),
         source_url: format!("https://archive.org/details/{id}"),
         cover_source: "Designed cover".into(),
@@ -96,6 +97,9 @@ pub fn enrich(mut book: Book, record: &Value) -> Result<Book> {
             "metadata",
             "The archive returned a different recording.",
         ));
+    }
+    if book.released.is_empty() {
+        book.released = text(&metadata["publicdate"]);
     }
     // Some LibriVox catalog titles omit an initial article for sorting. Restore
     // it only when the exact Archive recording supplies the otherwise identical
@@ -163,20 +167,30 @@ pub fn enrich(mut book: Book, record: &Value) -> Result<Book> {
                 url: item_url(&id, &name)?,
                 duration: seconds(&file["length"]),
                 size: text(&file["size"]).parse().unwrap_or(0),
-                readers: vec![],
+                readers: narrators(file),
             });
         }
     } else {
+        let by_path: BTreeMap<_, _> = files
+            .iter()
+            .filter_map(|file| {
+                let name = text(&file["name"]);
+                if !name.to_ascii_lowercase().ends_with(".mp3")
+                    || file["private"] == true
+                    || file["private"] == "true"
+                {
+                    return None;
+                }
+                let url = Url::parse(&item_url(&id, &name).ok()?).ok()?;
+                Some((url.path().to_owned(), file))
+            })
+            .collect();
         for track in &mut book.tracks {
             let parsed = canonical_url(&track.url)?;
-            let path = parsed.path();
-            let found = files.iter().find(|file| {
-                item_url(&id, &text(&file["name"]))
-                    .ok()
-                    .and_then(|s| Url::parse(&s).ok())
-                    .is_some_and(|u| u.path() == path)
-            });
-            if let Some(file) = found {
+            if let Some(file) = by_path.get(parsed.path()) {
+                if track.readers.is_empty() {
+                    track.readers = narrators(file);
+                }
                 track.size = text(&file["size"]).parse().unwrap_or(0);
                 track.url = item_url(&id, &text(&file["name"]))?;
                 if track.duration == 0.0 {
@@ -208,9 +222,40 @@ pub fn enrich(mut book: Book, record: &Value) -> Result<Book> {
     if book.duration == 0.0 || book.tracks.iter().all(|track| track.duration > 0.0) {
         book.duration = book.tracks.iter().map(|t| t.duration).sum();
     }
+    if book.readers.is_empty() {
+        book.readers = book
+            .tracks
+            .iter()
+            .flat_map(|t| t.readers.iter().cloned())
+            .collect();
+        book.readers.sort();
+        book.readers.dedup();
+    }
     book.section_count = book.tracks.len();
     book.detailed = true;
     Ok(book)
+}
+fn narrators(file: &Value) -> Vec<String> {
+    let explicit = strings(&file["reader"]);
+    if !explicit.is_empty() {
+        return explicit;
+    }
+    // Archive artist is often the author. Only use an explicit recording credit.
+    let comment = clean_text(&text(&file["comment"]));
+    if let Some(credit) = comment
+        .strip_prefix("Read by ")
+        .or_else(|| comment.strip_prefix("Narrated by "))
+    {
+        let name = credit
+            .split([',', ';', '\n'])
+            .next()
+            .unwrap_or_default()
+            .trim();
+        if !name.is_empty() && name.len() <= 100 {
+            return vec![name.to_string()];
+        }
+    }
+    vec![]
 }
 pub fn find_cover(id: &str, files: &[Value]) -> Option<String> {
     files

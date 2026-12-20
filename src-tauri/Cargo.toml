@@ -1,6 +1,6 @@
 [package]
 name = "openshelf-audiobooks"
-version = "0.2.0"
+version = "0.3.0"
 description = "OpenShelf Audiobooks for LibriVox and Internet Archive"
 authors = ["Yuki"]
 license = "MIT"
@@ -17,7 +17,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2.6", features = [] }
 
 [dependencies]
-tauri = { version = "~2.12", features = ["protocol-asset"] }
+tauri = { version = "~2.12", features = ["protocol-asset", "tray-icon"] }
 tauri-plugin-fs = "2.5"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "query", "stream"] }
 serde = { version = "1", features = ["derive"] }
@@ -25,6 +25,7 @@ serde_json = "1"
 quick-xml = { version = "0.42", features = ["serialize", "escape-html"] }
 governor = "0.10"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util", "net"] }
+futures-util = "0.3"
 tokio-util = { version = "0.7", features = ["rt", "io"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 url = "2"
@@ -39,3 +40,11 @@ wiremock = "0.6"
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = "2.4.4"
+
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
+souvlaki = { version = "0.9", default-features = false, features = ["use_zbus"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = "0.11"

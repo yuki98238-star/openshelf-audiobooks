@@ -2,11 +2,17 @@ export const state = {
   route: 'discover',
   history: [],
   forward: [],
+  shelfId: '',
+  editions: new Map(),
   librarySort: 'recent',
   view: 'grid',
   books: new Map(),
   library: {
     saved: [],
+    shelves: [],
+    queue: [],
+    addedAt: {},
+    rates: {},
     books: {},
     progress: {},
     bookmarks: [],
@@ -14,7 +20,16 @@ export const state = {
   },
   downloads: [],
   storagePath: '',
-  query: { title: '', author: '', genre: '', keyword: '', page: 0, sort: 'popular' },
+  query: {
+    title: '',
+    author: '',
+    genre: '',
+    narrator: '',
+    language: '',
+    keyword: '',
+    page: 0,
+    sort: 'popular',
+  },
   results: [],
   hasMore: false,
   searching: false,
@@ -33,4 +48,7 @@ export function remember(book) {
 }
 export function saved(id) {
   return state.library.saved.includes(id);
+}
+export function speedFor(id) {
+  return state.library.rates[id] ?? state.library.preferences.rate;
 }

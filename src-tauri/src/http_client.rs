@@ -7,10 +7,12 @@ use std::{
     time::{Duration, SystemTime},
 };
 use tokio::{sync::Mutex, time::Instant};
+use tokio_util::sync::CancellationToken;
 use url::Url;
 
 pub struct HttpClient {
     client: reqwest::Client,
+    network: std::sync::RwLock<CancellationToken>,
     limiter: Arc<DefaultDirectRateLimiter>,
     schedule: Mutex<Schedule>,
     search_period: Duration,
@@ -43,7 +45,11 @@ impl HttpClient {
     }
     fn configured(search_period: Duration, period: Duration, retry_base: Duration) -> Result<Self> {
         let client = reqwest::Client::builder()
-            .user_agent("OpenShelf-Audiobooks/0.2.0 (public-domain audiobook desktop client)")
+            .user_agent(concat!(
+                "OpenShelf-Audiobooks/",
+                env!("CARGO_PKG_VERSION"),
+                " (public-domain audiobook desktop client)"
+            ))
             .connect_timeout(Duration::from_secs(12))
             .read_timeout(Duration::from_secs(30))
             .redirect(reqwest::redirect::Policy::none())
@@ -54,6 +60,7 @@ impl HttpClient {
             .allow_burst(NonZeroU32::MIN);
         Ok(Self {
             client,
+            network: Default::default(),
             limiter: Arc::new(RateLimiter::direct(quota)),
             schedule: Mutex::new(Schedule {
                 next_search: Instant::now(),
@@ -65,7 +72,23 @@ impl HttpClient {
             allow_test_hosts: false,
         })
     }
-    async fn wait_turn(&self, search: bool) {
+    // Each online interval gets its own token so pending requests cannot
+    // accidentally resume after a rapid offline/online switch.
+    pub fn set_offline(&self, offline: bool) {
+        let mut network = self.network.write().unwrap_or_else(|e| e.into_inner());
+        if offline {
+            network.cancel();
+        } else if network.is_cancelled() {
+            *network = CancellationToken::new();
+        }
+    }
+    pub fn network(&self) -> CancellationToken {
+        self.network
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+    async fn wait_turn(&self, search: bool) -> Result<()> {
         loop {
             self.limiter.until_ready().await;
             let mut schedule = self.schedule.lock().await;
@@ -79,7 +102,13 @@ impl HttpClient {
                 if search {
                     schedule.next_search = now + self.search_period;
                 }
-                return;
+                return Ok(());
+            }
+            if until.duration_since(now) > Duration::from_secs(45) {
+                return Err(AppError::new(
+                    "rate_limited",
+                    "The service has asked OpenShelf to wait. Try again later.",
+                ));
             }
             drop(schedule);
             tokio::time::sleep_until(until).await;
@@ -99,6 +128,20 @@ impl HttpClient {
         range: Option<&str>,
         head: bool,
     ) -> Result<Response> {
+        let network = self.network();
+        tokio::select! {
+            biased;
+            _ = network.cancelled() => Err(AppError::new("offline", "Offline mode is enabled.")),
+            result = self.request_online(original,search,range,head) => result
+        }
+    }
+    async fn request_online(
+        &self,
+        original: &str,
+        search: bool,
+        range: Option<&str>,
+        head: bool,
+    ) -> Result<Response> {
         let original =
             Url::parse(original).map_err(|_| AppError::invalid("Invalid provider address."))?;
         self.validate(&original)?;
@@ -107,7 +150,7 @@ impl HttpClient {
             let mut retry = false;
             for redirects in 0..=5 {
                 self.validate(&url)?;
-                self.wait_turn(search).await;
+                self.wait_turn(search).await?;
                 let mut request = self
                     .client
                     .request(if head { Method::HEAD } else { Method::GET }, url.clone());
@@ -149,7 +192,11 @@ impl HttpClient {
                         Duration::from_millis(u64::from(uuid::Uuid::new_v4().as_bytes()[0]));
                     let delay = header_delay.max(exponential + jitter);
                     let mut schedule = self.schedule.lock().await;
-                    schedule.blocked_until = schedule.blocked_until.max(Instant::now() + delay);
+                    let now = Instant::now();
+                    let until = now
+                        .checked_add(delay)
+                        .unwrap_or_else(|| now + Duration::from_secs(365 * 86400));
+                    schedule.blocked_until = schedule.blocked_until.max(until);
                     drop(schedule);
                     if delay > Duration::from_secs(45) || attempt == 3 {
                         return Err(AppError::new(
@@ -165,7 +212,11 @@ impl HttpClient {
                 }
                 if !status.is_success() && status != StatusCode::RANGE_NOT_SATISFIABLE {
                     return Err(AppError::new(
-                        "service",
+                        if status.is_server_error() || status == StatusCode::REQUEST_TIMEOUT {
+                            "transient"
+                        } else {
+                            "service"
+                        },
                         format!(
                             "The audiobook service returned HTTP {}. Please try again later.",
                             status.as_u16()
@@ -207,16 +258,18 @@ impl HttpClient {
             }
             Ok(bytes)
         };
-        tokio::time::timeout(Duration::from_secs(90), operation)
-            .await
-            .map_err(|_| {
+        let network = self.network();
+        tokio::select! {
+            biased;
+            _ = network.cancelled() => Err(AppError::new("offline","Offline mode is enabled.")),
+            result = tokio::time::timeout(Duration::from_secs(90), operation) => result.map_err(|_| {
                 AppError::new("timeout", "The audiobook service took too long to respond.")
             })?
+        }
     }
     pub async fn json(&self, url: &str, search: bool) -> Result<serde_json::Value> {
-        Ok(serde_json::from_slice(
-            &self.bytes(url, search, 16 * 1024 * 1024).await?,
-        )?)
+        let bytes = self.bytes(url, search, 16 * 1024 * 1024).await?;
+        crate::storage::background(move || Ok(serde_json::from_slice(&bytes)?)).await
     }
 }
 pub fn validate_provider_url(url: &Url) -> Result<()> {
@@ -345,5 +398,60 @@ mod tests {
             retry_after("Wed, 21 Oct 2015 07:28:00 GMT"),
             Some(Duration::ZERO)
         );
+    }
+
+    #[tokio::test]
+    async fn going_offline_interrupts_waiting_requests_and_reopening_starts_fresh() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("ok"))
+            .mount(&server)
+            .await;
+        let client = HttpClient::for_tests();
+        client.schedule.lock().await.next_search = Instant::now() + Duration::from_secs(10);
+        let original = client.network();
+        let url = server.uri();
+        let pending = client.bytes(&url, true, 64);
+        tokio::pin!(pending);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(25), &mut pending)
+                .await
+                .is_err()
+        );
+        client.set_offline(true);
+        assert_eq!(pending.await.unwrap_err().code, "offline");
+        assert_eq!(
+            client
+                .request(&url, false, None, false)
+                .await
+                .unwrap_err()
+                .code,
+            "offline"
+        );
+        assert!(server.received_requests().await.unwrap().is_empty());
+        client.set_offline(false);
+        assert!(original.is_cancelled());
+        assert_eq!(&client.bytes(&url, false, 64).await.unwrap(), b"ok");
+    }
+    #[tokio::test]
+    async fn extended_retry_after_blocks_subsequent_requests_without_sleeping_forever() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(
+                ResponseTemplate::new(503).insert_header("Retry-After", "18446744073709551615"),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let client = HttpClient::for_tests();
+        for _ in 0..2 {
+            let result = tokio::time::timeout(
+                Duration::from_secs(2),
+                client.bytes(&server.uri(), false, 100),
+            )
+            .await
+            .unwrap();
+            assert_eq!(result.unwrap_err().code, "rate_limited");
+        }
     }
 }

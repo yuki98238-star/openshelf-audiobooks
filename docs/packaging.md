@@ -38,6 +38,8 @@ scripts/build-flatpak.sh
 
 This is a [single-file bundle](https://docs.flatpak.org/en/latest/single-file-bundles.html). The host compiles the binary. The script packages it against GNOME 50, validates the desktop entry and metainfo, exports the bundle, and imports it into a temporary repository for verification. It places the output in `releases/`. The runtime is installed separately. The app can use network, graphics, audio and its own storage. It does not request blanket home-directory access. The Flatpak identifier uses an underscore where the Tauri identifier needs a hyphen, so the sandbox grants the specific single-instance D-Bus name.
 
+OpenShelf 0.3.0 also requests the MPRIS name `org.mpris.MediaPlayer2.OpenShelf` and access to the KDE tray watcher and desktop notifications. A working tray requires an AppIndicator library inside the runtime and a tray host. Otherwise the app falls back to ordinary minimization. Wayland shortcuts and external directories depend on portal support.
+
 The Flatpak build changes the embedded identifier. Build the standard binary again before packaging another format.
 
 ## Windows and macOS

@@ -1,6 +1,17 @@
 fn main() {
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
+            "get_editions",
+            "pause_download",
+            "set_collections",
+            "reset_progress",
+            "storage_info",
+            "choose_directory",
+            "export_data",
+            "import_backup",
+            "media_status",
+            "configure_keys",
+            "minimize_to_tray",
             "bootstrap",
             "search_catalog",
             "get_book",
