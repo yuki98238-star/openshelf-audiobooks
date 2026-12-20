@@ -65,25 +65,30 @@ function setMute(value) {
   showVolume();
   mediaStatus();
 }
-function install(next, source, seek) {
+function install(prepared, seek, autoplay) {
   const old = audio;
   listeners?.abort();
   old.pause();
-  next.id = 'audio';
-  audio = next;
-  old.replaceWith(next);
+  try {
+    engine.connect(prepared, muted);
+  } catch {
+    engine.release(prepared);
+    prepared = engine.direct(prepared.source);
+  }
+  const p = state.library.preferences;
+  if (!prepared.voice && !engine.routed() && (p.clarity || p.leveling || p.trimSilence)) {
+    toast('Sound processing was unavailable. Playing this chapter without effects.');
+  }
+  audio = prepared.audio;
+  audio.id = 'audio';
+  old.replaceWith(audio);
   old.removeAttribute('src');
   old.load();
-  player.source = source.kind;
+  player.source = prepared.source.kind;
   player.pendingSeek = seek;
   engine.speed(audio, player.book.id);
-  bindAudio();
-  try {
-    engine.connect(audio, muted);
-  } catch (error) {
-    report(error);
-  }
-  engine.volume(audio, state.library.preferences.volume, muted, fade);
+  bindAudio(prepared, autoplay);
+  engine.volume(audio, p.volume, muted, fade);
   showVolume();
   if (audio.readyState >= 1) metadataReady();
 }
@@ -138,12 +143,13 @@ export async function playBook(id, index, position, autoplay = true) {
     if (!book.tracks[track]) throw new Error('This chapter is not available.');
     const prepared = await engine.loadSource(id, track);
     if (generation !== player.generation) {
-      prepared.audio.removeAttribute('src');
-      prepared.audio.load();
+      engine.release(prepared);
       return;
     }
-    if (prepared.source.kind === 'stream' && state.library.preferences.offline)
+    if (prepared.source.kind === 'stream' && state.library.preferences.offline) {
+      engine.release(prepared);
       throw new Error('This chapter is unavailable offline.');
+    }
     player.book = book;
     player.track = track;
     player.loading = false;
@@ -153,14 +159,14 @@ export async function playBook(id, index, position, autoplay = true) {
         ? rewindTime(seek, Date.now() / 1000 - resume.updatedAt)
         : seek;
     pausedAt = 0;
-    install(prepared.audio, prepared.source, target);
+    install(prepared, target, autoplay);
     syncTime();
     syncMetadata();
     syncButtons();
     if (state.route !== 'discover') actions.playerChanged?.();
     if (autoplay) {
       suppressRewind = false;
-      await audio.play();
+      await playCurrent();
       if (generation === player.generation && state.library.queue.includes(id)) {
         await changeCollections((c) => {
           c.queue = c.queue.filter((item) => item !== id);
@@ -279,6 +285,7 @@ async function savePreferences(patch) {
     player.pendingSeek = position();
     localReady = downloaded();
     player.source = null;
+    engine.disconnect();
     audio.removeAttribute('src');
     audio.load();
     syncTime();
@@ -332,6 +339,15 @@ async function savePreferences(patch) {
 export function pause() {
   audio.pause();
 }
+async function playCurrent() {
+  const current = audio;
+  try {
+    await current.play();
+  } catch (error) {
+    // A failed media request also fires 'error', which handles the fallback.
+    if (current === audio && !current.error && error.name !== 'AbortError') throw error;
+  }
+}
 export async function togglePlay() {
   if (!player.book) {
     if (state.route === 'discover' && document.querySelector('.hero [data-play-id]')) {
@@ -364,7 +380,7 @@ export async function togglePlay() {
       if (pausedAt && !suppressRewind)
         audio.currentTime = rewindTime(position(), (Date.now() - pausedAt) / 1000);
       suppressRewind = false;
-      await audio.play();
+      await playCurrent();
     } catch (error) {
       report(error);
     }
@@ -669,7 +685,7 @@ function metadataReady() {
   persistProgress().catch(report);
   if (state.route === 'discover') actions.playerChanged?.();
 }
-function bindAudio() {
+function bindAudio(prepared, autoplay = false) {
   listeners = new AbortController();
   const on = (event, handler) =>
     audio.addEventListener(event, handler, { signal: listeners.signal });
@@ -692,6 +708,7 @@ function bindAudio() {
     }
   });
   on('play', () => {
+    autoplay = true;
     engine.volume(audio, state.library.preferences.volume, muted, fade);
     player.completed = false;
     syncButtons();
@@ -699,6 +716,7 @@ function bindAudio() {
     mediaStatus();
   });
   on('pause', () => {
+    if (!audio.error) autoplay = false;
     syncButtons();
     persistProgress().catch(report);
     pausedAt = Date.now();
@@ -712,6 +730,15 @@ function bindAudio() {
   });
   on('error', () => {
     if (!player.source || player.loading) return;
+    if (prepared?.voice) {
+      // No retry loop: the new element uses the original, unfiltered MP3.
+      const target = position();
+      install(engine.direct(prepared.source), target, autoplay);
+      syncTime();
+      syncButtons();
+      if (autoplay) playCurrent().catch(report);
+      return;
+    }
     player.loading = false;
     audio.pause();
     syncButtons();
@@ -768,7 +795,15 @@ function tick() {
   fade = player.sleepAt || player.sleepChapter ? sleepGain(left) : 1;
   if (!$('#volume').matches(':active'))
     engine.volume(audio, state.library.preferences.volume, muted, fade);
-  engine.processFrame(audio, player.book?.id);
+  if (!player.source || player.loading || player.pendingSeek !== null) return;
+  const recovery = engine.processFrame(audio, player.book.id);
+  if (recovery) {
+    // Reuse this chapter's protected URL. The new element has no processing
+    // graph, so it cannot re-enter recovery or change the saved preferences.
+    install(engine.direct(recovery.prepared.source), recovery.retryAt, true);
+    syncTime();
+    playCurrent().catch(report);
+  }
 }
 export async function settle() {
   await preferenceChain;

@@ -13,6 +13,7 @@ cd "$work"
 app=$work/squashfs-root
 test -x "$app/usr/bin/openshelf-audiobooks"
 test -f "$app/usr/lib/gstreamer-1.0/libgstmpg123.so"
+test -f "$app/usr/lib/gstreamer-1.0/libgstwavparse.so"
 test -x "$app/usr/lib/gstreamer1.0/gstreamer-1.0/gst-plugin-scanner"
 # Mesa on a newer host can require Wayland symbols missing in the build
 # distro's libraries. Load the system Wayland stack with its graphics driver.

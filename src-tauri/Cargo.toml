@@ -1,6 +1,6 @@
 [package]
 name = "openshelf-audiobooks"
-version = "0.3.0"
+version = "0.3.1"
 description = "OpenShelf Audiobooks for LibriVox and Internet Archive"
 authors = ["Yuki"]
 license = "MIT"
@@ -48,3 +48,4 @@ souvlaki = { version = "0.9", default-features = false, features = ["use_zbus"] 
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ashpd = "0.11"
+symphonia = { version = "0.6.1", default-features = false, features = ["mp3"] }

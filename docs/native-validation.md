@@ -1,5 +1,25 @@
 # OpenShelf validation
 
+## OpenShelf 0.3.1 · 20 December 2026
+
+### Fedora audio and theme tests
+
+With Voice Clarity enabled alone, the previous Linux playback path could report progress while producing digital silence on the selected output. On the same Fedora installation, we measured the app’s output before and after the fix using the same streamed passage and audio device. The new path delivered a nonzero signal on first play and again after a pause. This measures output at the audio server. It does not establish what a listener heard.
+
+The 0.3.1 release executable also passed the offline chapter transition check below. The test verified that Voice Clarity was still active after automatic advance, measured the signal, checked mute and unmute, and verified the saved position on close. A real 22.05 kHz mono MP3 decoded through the final packet and passed the seek checks. The new Linux path covers Voice Clarity on its own. Combinations with loudness leveling or silence shortening still use the Web Audio graph.
+
+The native theme test exercised all six new color controls on an isolated library, including a light page with a dark sidebar, individual resets, invalid input, Escape, Enter, reset and undo, and a restart. Changing colors kept the same playing chapter. The largest text size passed the compact window layout check at 1040 × 700. The picker check uses events in the webview. System color dialogs and screen readers still need manual testing. All 23 JavaScript and 29 Rust library tests passed locally, including the optional recording test. Windows and Mac playback remain unverified.
+
+### Reproducing the Voice Clarity checks
+
+The opt-in [Linux audio check](../tests/native_audio.py) needs the release executable, a separate session bus and a Tauri driver on port 4446. Give the driver and test identical disposable XDG directories under `test-results`. Use a test library in offline mode with autoplay on, volume above zero, leveling and silence shortening off, and a paused book with two consecutive downloaded chapters. Choose a second chapter that starts with speech. The test changes progress and preferences.
+
+Create a temporary PulseAudio or PipeWire null sink with a unique name starting with `openshelf_qa_`. Set `PULSE_SINK` to that name **before** starting the driver. Run `python3 tests/native_audio.py` in the same environment, then unload the temporary sink. The test uses `pactl` and `parec` to check the monitor of that sink. It verifies audio after automatic chapter advance, silence during mute, sound after unmute and the saved position on close. It cannot verify the sound at a physical speaker or headset.
+
+The Rust suite includes a 22.05 kHz mono MPEG-2 seek test. To test a real MP3, set `OPENSHELF_TEST_MP3` to its absolute path and run `cargo test --manifest-path src-tauri/Cargo.toml --lib voice::tests::speech_survives_a_seek_into_a_recording -- --ignored`. Choose speech with a signal in each of the two-second windows starting at 0, 22 and 43 seconds.
+
+For the installed Linux app, test a streamed chapter with Voice Clarity enabled by itself. Start from a saved position after a normal launch. Confirm the selected physical output, listen for narration, pause, seek, and resume. Check the app's own output stream separately from any other applications. A moving counter, a signal inside the filter, or a passing test on a virtual device alone cannot verify what the listener hears.
+
 ## OpenShelf 0.3.0 · 20 December 2026
 
 These checks cover [OpenShelf 0.3.0](https://github.com/yuki98238-star/openshelf-audiobooks/releases/tag/v0.3.0). The [published 0.2.0 packages](#published-020-packages) have a separate test record below.

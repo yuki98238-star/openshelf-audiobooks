@@ -42,6 +42,10 @@ Narrator and language queries use [Internet Archive advanced search](https://arc
 
 The [Web Audio API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API) supplies the optional processing graph. Playback stays on the HTML media element. Shortening quiet passages changes the rate temporarily. The chapter timer uses playback time divided by the current rate, while timed presets use the system clock.
 
+On Linux, Voice Clarity on its own uses the protected playback URL with `?voice`. The proxy validates the session, recording, offline setting and byte range as it does for the MP3. It reads the downloaded file first or fetches the compressed chapter through the shared HTTP client. [Symphonia](https://docs.rs/symphonia/0.6.1/symphonia/) decodes on demand with pre-roll for seeks. Two filters from the [W3C Audio EQ Cookbook](https://www.w3.org/TR/audio-eq-cookbook/) reduce low-frequency noise and emphasize speech. The media element plays seekable PCM through its ordinary output. This avoids a second WebKitGTK output that can be silent even while the playback clock advances.
+
+Indexing the compressed chapter in memory can delay the first play of a stream. The cache retains one recording and never overwrites the source file. If the recording is unsupported, exceeds the 48 MiB input limit or fails to decode, the player retries once with the original MP3 and displays a notice. Combinations with leveling or silence shortening still use Web Audio.
+
 [Souvlaki](https://docs.rs/souvlaki/0.9.3/souvlaki/) connects to platform media controls. [Tauri shortcuts](https://v2.tauri.app/plugin/global-shortcut/) and the Wayland GlobalShortcuts portal handle opt-in desktop key bindings. [Tauri tray menus](https://v2.tauri.app/learn/system-tray/) expose Show, Play / Pause and Quit. The Linux build checks for an indicator library and a tray host before hiding its window.
 
 ## OpenShelf 0.3.0 commands

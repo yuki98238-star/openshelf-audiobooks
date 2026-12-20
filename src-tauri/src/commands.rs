@@ -172,6 +172,8 @@ pub async fn get_downloads(state: State<'_, AppState>) -> Result<Vec<Download>> 
 pub struct Playback {
     kind: String,
     src: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    voice_src: Option<String>,
 }
 #[tauri::command]
 pub async fn prepare_track(
@@ -186,6 +188,23 @@ pub async fn prepare_track(
         .tracks
         .get(track)
         .ok_or_else(|| AppError::invalid("This chapter does not exist."))?;
+    let voice = {
+        let library = services.storage.library.lock().await;
+        let prefs = &library.preferences;
+        cfg!(target_os = "linux")
+            && processing.unwrap_or(false)
+            && prefs.clarity
+            && !prefs.leveling
+            && !prefs.trim_silence
+    };
+    let playback = |origin: &str, kind: &str| -> Result<Playback> {
+        let src = media_proxy::playback_url(origin, &services.media_token, &id, track)?;
+        Ok(Playback {
+            kind: kind.into(),
+            voice_src: voice.then(|| format!("{src}?voice")),
+            src,
+        })
+    };
     if let Some(path) = services.storage.local_track(&id, chapter).await {
         // WebKitGTK's media loader rejects custom URI schemes. Its local HTTP
         // fallback reads the same validated file without buffering the chapter.
@@ -200,13 +219,11 @@ pub async fn prepare_track(
                 .contains_key(&id)
         {
             let origin = services.media_origin.read().await.clone();
-            return Ok(Playback {
-                kind: "local".into(),
-                src: media_proxy::playback_url(&origin, &services.media_token, &id, track)?,
-            });
+            return playback(&origin, "local");
         }
         return Ok(Playback {
             kind: "file".into(),
+            voice_src: None,
             src: path.to_string_lossy().into(),
         });
     }
@@ -217,10 +234,7 @@ pub async fn prepare_track(
         ));
     }
     let origin = services.media_origin.read().await.clone();
-    Ok(Playback {
-        kind: "stream".into(),
-        src: media_proxy::playback_url(&origin, &services.media_token, &id, track)?,
-    })
+    playback(&origin, "stream")
 }
 #[tauri::command]
 pub async fn edit_book(

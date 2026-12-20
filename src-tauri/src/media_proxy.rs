@@ -4,7 +4,7 @@ use crate::{
 };
 use axum::{
     body::Body,
-    extract::{Path, State},
+    extract::{Path, RawQuery, State},
     http::{header, HeaderMap, Method, Response, StatusCode},
     routing::get,
     Router,
@@ -31,6 +31,7 @@ pub async fn start(services: Arc<Services>) -> Result<String> {
 async fn stream(
     State(services): State<Arc<Services>>,
     Path((token, book_id, index)): Path<(String, String, usize)>,
+    RawQuery(query): RawQuery,
     headers: HeaderMap,
     method: Method,
 ) -> Response<Body> {
@@ -40,7 +41,7 @@ async fn stream(
             return failure(StatusCode::FORBIDDEN, "Origin not allowed");
         }
     }
-    let mut response = serve(services, token, book_id, index, headers, method).await;
+    let mut response = serve(services, token, book_id, index, headers, method, query).await;
     if let Some(value) = origin {
         response
             .headers_mut()
@@ -64,6 +65,7 @@ async fn serve(
     index: usize,
     headers: HeaderMap,
     method: Method,
+    query: Option<String>,
 ) -> Response<Body> {
     if token != services.media_token {
         return failure(StatusCode::NOT_FOUND, "Recording not found");
@@ -79,7 +81,21 @@ async fn serve(
     if range.is_some_and(|r| !valid_range(r)) {
         return failure(StatusCode::RANGE_NOT_SATISFIABLE, "Unsupported range");
     }
-    if let Some(path) = services.storage.local_track(&book_id, track).await {
+    let local = services.storage.local_track(&book_id, track).await;
+    if query.is_some() {
+        #[cfg(target_os = "linux")]
+        if query.as_deref() == Some("voice") {
+            if local.is_none() && services.storage.library.lock().await.preferences.offline {
+                return failure(StatusCode::SERVICE_UNAVAILABLE, "Offline mode is enabled");
+            }
+            return services
+                .voice
+                .serve(&services.http, track, local, range, method == Method::HEAD)
+                .await;
+        }
+        return failure(StatusCode::NOT_FOUND, "Unknown audio format");
+    }
+    if let Some(path) = local {
         return local_file(&path, range, method == Method::HEAD)
             .await
             .unwrap_or_else(|error| failure(StatusCode::INTERNAL_SERVER_ERROR, &error.message));
@@ -169,7 +185,7 @@ async fn local_file(
         .body(body)
         .map_err(|_| AppError::new("playback", "The downloaded chapter could not be opened."))
 }
-fn byte_range(range: Option<&str>, size: u64) -> Option<(u64, u64)> {
+pub(crate) fn byte_range(range: Option<&str>, size: u64) -> Option<(u64, u64)> {
     let Some(range) = range else {
         return Some((0, size));
     };
@@ -201,7 +217,7 @@ pub fn valid_range(range: &str) -> bool {
         && end.bytes().all(|b| b.is_ascii_digit())
         && range.len() < 80
 }
-fn failure(status: StatusCode, message: &str) -> Response<Body> {
+pub(crate) fn failure(status: StatusCode, message: &str) -> Response<Body> {
     let mut response = Response::new(Body::from(message.to_owned()));
     *response.status_mut() = status;
     response
@@ -288,11 +304,38 @@ mod tests {
             .headers()
             .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN));
         let invalid = playback_url(&origin, "wrong", id, 0).unwrap();
+        #[cfg(target_os = "linux")]
+        {
+            let voice = format!("{url}?voice");
+            let blocked = client
+                .get(&voice)
+                .header("Origin", "https://example.org")
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(blocked.status(), 403);
+            assert_eq!(
+                client
+                    .get(format!("{invalid}?voice"))
+                    .send()
+                    .await
+                    .unwrap()
+                    .status(),
+                404
+            );
+            assert_eq!(client.get(&voice).send().await.unwrap().status(), 503);
+        }
         assert_eq!(client.get(invalid).send().await.unwrap().status(), 404);
         assert_eq!(client.get(&url).send().await.unwrap().status(), 503);
         s.storage.checked_folder(id, true).await.unwrap();
         let path = s.storage.audio_path(id, &track.id).await;
         tokio::fs::write(&path, b"audio").await.unwrap();
+        #[cfg(target_os = "linux")]
+        {
+            // An unsupported local recording leaves the original MP3 accessible.
+            let response = client.get(format!("{url}?voice")).send().await.unwrap();
+            assert_eq!(response.status(), 422);
+        }
         let local = client
             .get(url)
             .header("Origin", "tauri://localhost")

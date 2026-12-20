@@ -1,6 +1,6 @@
 import { call, asset } from './ipc.js';
 import { state, speedFor } from './state.js';
-import { report } from './ui.js';
+import { outputMonitor } from './playback.js';
 
 let context,
   graph,
@@ -12,6 +12,10 @@ const processing = () => {
   const p = state.library.preferences;
   return p.clarity || p.leveling || p.trimSilence;
 };
+function useWebAudio() {
+  const { clarity, leveling, trimSilence } = state.library.preferences;
+  return leveling || trimSilence || (clarity && !navigator.platform.includes('Linux'));
+}
 
 // WebKitGTK opens a separate output for the first AudioContext. PipeWire
 // may restore the paused stream's volume and mute onto that output. Let
@@ -19,7 +23,7 @@ const processing = () => {
 // No system mixer controls are touched.
 let preparingOutput;
 export async function prepareOutput(previous) {
-  if (!processing() || context) return;
+  if (!useWebAudio() || context) return;
   if (previous.paused && previous.currentSrc && navigator.platform.includes('Linux')) {
     preparingOutput = previous;
     try {
@@ -33,28 +37,57 @@ export async function prepareOutput(previous) {
   wakeAudio();
 }
 export function wakeAudio() {
-  if (!processing()) return;
-  if (!context) {
-    const AudioContext = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContext) throw new Error('This system WebView does not support voice processing.');
-    context = new AudioContext();
+  if (!useWebAudio()) return;
+  try {
+    if (!context || context.state === 'closed') {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContext) return;
+      context = new AudioContext();
+    }
+    if (context.state !== 'running') {
+      // A rejected or indefinitely pending resume must not block audio.play().
+      // processFrame switches to native playback if the context stays suspended.
+      context.resume().catch(() => {});
+    }
+    return context;
+  } catch {
+    // The system WebView may have no usable Web Audio output.
+    return undefined;
   }
-  if (context.state === 'suspended') context.resume().catch(report);
+}
+export function release(prepared) {
+  prepared.input?.disconnect();
+  prepared.audio.removeAttribute('src');
+  prepared.audio.load();
 }
 export function discardNext() {
   serial++;
-  if (warmed) {
-    warmed.audio.removeAttribute('src');
-    warmed.audio.load();
-  }
+  if (warmed) release(warmed);
   warmed = preparing = missed = null;
 }
-function create(source) {
+function create(source, process = processing()) {
   const audio = document.createElement('audio');
   audio.preload = 'auto';
-  if (processing()) audio.crossOrigin = 'anonymous';
+  if (process && source.voiceSrc) {
+    // The Linux proxy applies the filter before the media element, so there
+    // is no second audio stream and the element owns mute, fade and volume.
+    audio.src = source.voiceSrc;
+    return { source, audio, voice: true };
+  }
+  let input;
+  if (process) {
+    // WebKitGTK can leave an already buffered element silent after rerouting it
+    // to Web Audio. Bind it once, before assigning src, even for the next track.
+    audio.crossOrigin = 'anonymous';
+    try {
+      input = wakeAudio()?.createMediaElementSource(audio);
+    } catch {
+      return create(source, false);
+    }
+    if (!input) return create(source, false);
+  }
   audio.src = source.kind === 'file' ? asset(source.src) : source.src;
-  return audio;
+  return { source, audio, input };
 }
 export async function prebuffer(id, track) {
   const key = id + '/' + track;
@@ -66,7 +99,7 @@ export async function prebuffer(id, track) {
     const source = await call('prepare_track', { id, track, processing: processing() });
     if (request !== serial || (source.kind === 'stream' && state.library.preferences.offline))
       return;
-    warmed = { key, source, audio: create(source) };
+    warmed = { key, ...create(source) };
     warmed.audio.load();
   } catch {
     // Foreground playback retries with the current local/offline state.
@@ -84,17 +117,24 @@ export async function loadSource(id, track) {
   }
   discardNext();
   const source = await call('prepare_track', { id, track, processing: processing() });
-  return { source, audio: create(source) };
+  return create(source);
 }
 export function disconnect() {
   if (!graph) return;
   for (const node of graph.nodes) node.disconnect();
   graph = null;
 }
-export function connect(audio, muted) {
+export function direct(source) {
+  // A MediaElementAudioSourceNode owns its element for life. Disconnecting
+  // its filters alone cannot restore the element's native audio output.
+  return create(source, false);
+}
+export function connect(prepared, muted) {
   disconnect();
-  if (!processing()) return;
-  wakeAudio();
+  if (!prepared.input) return;
+  const { input } = prepared;
+  if (input.context !== context || context.state === 'closed')
+    throw new Error('The audio processor was closed.');
   const p = state.library.preferences;
   const nodes = [];
   if (p.clarity) {
@@ -122,15 +162,16 @@ export function connect(audio, muted) {
   }
   const analyser = context.createAnalyser();
   analyser.fftSize = 2048;
-  if (p.trimSilence) nodes.push(analyser);
+  nodes.push(analyser);
   const output = context.createGain();
   output.gain.value = muted ? 0 : p.volume;
   nodes.push(output);
-  const source = context.createMediaElementSource(audio);
-  nodes.unshift(source);
+  nodes.unshift(input);
   for (let i = 1; i < nodes.length; i++) nodes[i - 1].connect(nodes[i]);
   nodes.at(-1).connect(context.destination);
   graph = {
+    prepared,
+    monitor: outputMonitor(),
     nodes,
     analyser,
     output,
@@ -171,8 +212,15 @@ export function volume(audio, value, muted, fade = 1) {
 export function processFrame(audio, id) {
   const p = state.library.preferences;
   if (!graph) return;
-  if (!p.trimSilence || audio.paused || audio.seeking || audio.readyState < 3) return;
+  if (audio.paused || audio.ended || audio.seeking || audio.readyState < 3 || !graph.level) {
+    graph.monitor.reset();
+    graph.quietSince = 0;
+    return;
+  }
   graph.analyser.getFloatTimeDomainData(graph.buffer);
+  const retryAt = graph.monitor.check(audio.currentTime, context, graph.buffer);
+  if (retryAt !== undefined) return { prepared: graph.prepared, retryAt };
+  if (!p.trimSilence) return;
   let energy = 0;
   for (const value of graph.buffer) energy += value * value;
   const quiet = Math.sqrt(energy / graph.buffer.length) < 0.003;

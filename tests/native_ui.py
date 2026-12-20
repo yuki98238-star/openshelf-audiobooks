@@ -81,7 +81,7 @@ def run():
     activate('[data-route="settings"]')
     if not js("return document.querySelector('#pref-clarity').checked"):
         activate('#pref-clarity')
-    wait_for("audio.readyState>=3 && audio.crossOrigin==='anonymous'")
+    wait_for("audio.readyState>=3 && audio.currentSrc.endsWith('?voice')")
     activate('#play-pause')
     wait_for(f"!audio.paused && audio.currentTime>{paused_at+1}")
     activate('#play-pause')

@@ -6,6 +6,33 @@ export function autoRewind(seconds) {
 export function sleepGain(remaining) {
   return Math.max(0, Math.min(1, remaining / 10));
 }
+// A "playing" event and a moving media clock do not guarantee that Web Audio
+// received any samples. Only test for digital zero at startup or after a
+// transport change. Once sound arrives, long dramatic pauses are legitimate.
+export function outputMonitor() {
+  let last, pending, heard;
+  function reset() {
+    last = pending = undefined;
+    heard = false;
+  }
+  function check(position, context, samples, now = performance.now()) {
+    if (
+      last &&
+      (now - last.time > 1000 || position < last.position || position - last.position > 1)
+    )
+      reset();
+    const running = context.state === 'running' && context.currentTime !== last?.clock;
+    last = { time: now, position, clock: context.currentTime };
+    if (running && (heard || samples.some((value) => Number.isFinite(value) && value !== 0))) {
+      heard = true;
+      pending = undefined;
+      return;
+    }
+    pending ??= { time: now, position };
+    if (now - pending.time >= (running ? 6000 : 2500)) return pending.position;
+  }
+  return { check, reset };
+}
 export function chapterOffset(tracks, index, position) {
   while (position < 0 && index > 0 && tracks[index - 1].duration > 0) {
     position += tracks[--index].duration;

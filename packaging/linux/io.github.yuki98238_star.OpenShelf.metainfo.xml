@@ -21,6 +21,9 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="0.3.1" date="2026-12-20">
+      <description><p>Fix silent playback with Voice Clarity on Linux. Choose background and text colors separately for each theme and reset individual colors.</p></description>
+    </release>
     <release version="0.3.0" date="2026-12-20">
       <description><p>Personalize colors, contrast and text size. Compare recordings, create shelves, save notes, choose individual chapters for offline listening and back up your library.</p></description>
     </release>

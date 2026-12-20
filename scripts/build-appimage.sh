@@ -38,11 +38,11 @@ else
 fi
 test -f "$scanner"
 mkdir -p "$scratch/plugins" "$scratch/helpers"
-# Only carry plugins needed to decode MP3 and play, resample and seek audio.
+# Only carry plugins needed to decode MP3 and Voice Clarity WAV, play, resample and seek audio.
 # Avoid pulling unrelated video, device and GPU plugins from the build host.
 for name in coreelements playback app typefindfunctions gio soup id3demux mpg123 \
     audioparsers audioconvert audioresample audiomixer audiorate audiofx volume \
-    autodetect pulseaudio rawparse equalizer; do
+    autodetect pulseaudio rawparse wavparse equalizer; do
   cp "$plugins/libgst$name.so" "$scratch/plugins/"
 done
 if [[ -f "$plugins/libgstalsa.so" ]]; then cp "$plugins/libgstalsa.so" "$scratch/plugins/"; fi

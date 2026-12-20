@@ -183,11 +183,22 @@ pub struct ChapterDownload {
 #[serde(default, rename_all = "camelCase")]
 pub struct Appearance {
     pub accents: BTreeMap<String, String>,
+    pub colors: BTreeMap<String, BTreeMap<ColorRole, String>>,
     pub text_size: TextSize,
     pub sans_titles: bool,
     pub high_contrast: bool,
     pub quiet_backgrounds: bool,
     pub reduce_motion: bool,
+}
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ColorRole {
+    Background,
+    Panels,
+    Sidebar,
+    Player,
+    Text,
+    Secondary,
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

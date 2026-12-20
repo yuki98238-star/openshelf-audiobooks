@@ -198,6 +198,58 @@
 }
 .color-tools {
   flex-wrap: wrap;
+  margin-bottom: var(--space-4);
+}
+.theme-colors {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 345px), 1fr));
+  column-gap: clamp(20px, 3vw, 44px);
+}
+.color-editor {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  column-gap: var(--space-2);
+  min-width: 0;
+}
+.color-tools .color-editor {
+  grid-template-columns: auto auto;
+}
+.theme-colors .color-editor {
+  padding-block: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+.color-editor label {
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+}
+.color-error {
+  grid-column: 1 / -1;
+  color: var(--danger);
+  font-size: var(--type-small);
+}
+.color-error:not(:empty) {
+  margin-top: var(--space-2);
+}
+.color-editor .color-reset {
+  border-radius: var(--radius-md);
+}
+.color-reset .icon {
+  width: 17px;
+}
+.custom-color:focus-within {
+  box-shadow: 0 0 0 1px var(--ring);
+}
+@media (max-width: 580px) {
+  .theme-colors .color-editor {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .color-editor label {
+    grid-column: 1 / -1;
+    margin-bottom: var(--space-2);
+  }
 }
 .swatches {
   gap: 16px;
@@ -265,13 +317,14 @@
   border: 1px solid var(--line);
   border-radius: 6px;
 }
-#accent-hex {
+.custom-color input[type='text'] {
   font-weight: 580;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.035em;
   width: 8.5ch;
+  min-width: 0;
 }
-#accent-hex[aria-invalid='true'] {
+.custom-color input[type='text'][aria-invalid='true'] {
   color: var(--danger);
 }
 .accent-help {
@@ -369,4 +422,80 @@
 }
 :root[data-reduce-motion='true'] .swatch:hover {
   transform: none;
+}
+
+/* Keep the foreground local to the background it is painted on, including
+   content created after a theme switch. The base theme remains the fallback. */
+:root[data-custom-colors],
+:root :is(#sidebar, #player)[data-custom-colors] {
+  color-scheme: var(--scheme);
+  color: var(--ink);
+}
+.palette[data-custom-colors] .sample {
+  color: var(--sample-text);
+  background: var(--sample-bg);
+}
+:root #player[data-custom-background] {
+  background: var(--bg);
+}
+:root[data-custom-background] body {
+  background: var(--base);
+}
+:root:is([data-custom-panels], [data-custom-colors])
+  :is(.settings-section, .browse-area, .detail-header, #chapters-panel, dialog),
+:root[data-custom-panels] :is(.hero, .spotlight) {
+  --bg: var(--panels-bg);
+  --field: var(--panels-bg);
+  --panel: var(--panels-bg);
+  --ink: var(--panels-ink);
+  --muted: var(--panels-muted);
+  --dim: var(--panels-dim);
+  --accent: var(--panels-accent);
+  --blue: var(--panels-blue);
+  --danger: var(--panels-danger);
+  --ring: var(--panels-ring);
+  --glass: var(--panels-glass);
+  --tint: var(--panels-tint);
+  --line: var(--panels-line);
+  --track: var(--panels-track);
+  --thumb: var(--panels-thumb);
+  --hero-accent: var(--panels-accent);
+  color-scheme: var(--panels-scheme);
+  color: var(--ink);
+}
+:root[data-custom-panels]
+  :is(.settings-section, .browse-area, .detail-header, #chapters-panel, dialog, .hero, .spotlight) {
+  background: var(--bg);
+}
+:root[data-custom-panels] :is(.hero, .spotlight):before {
+  mask-image: linear-gradient(to right, transparent 63%, black);
+  opacity: 0.28;
+}
+:root[data-custom-panels] .spotlight:before {
+  mask-image: linear-gradient(black, transparent 60%);
+}
+:root[data-custom-panels] :is(.hero-copy h1 button, .hero-controls .glass, .hero-nav .shelf-nav) {
+  color: var(--ink);
+  text-shadow: none;
+}
+:root[data-custom-panels] :is(.hero-controls .glass, .hero-nav .shelf-nav, .spotlight .glass) {
+  background-color: var(--bg);
+  border-color: var(--line);
+}
+:root[data-custom-panels]
+  :is(.hero-author, .hero-details, .hero-time, .playing-info p, .focus-reader) {
+  color: var(--muted);
+}
+:root[data-custom-panels] .hero .progress-bar {
+  background: var(--track);
+}
+:root[data-custom-panels] .toggle:not(:checked) {
+  background: var(--track);
+}
+:root[data-custom-panels] .toggle:not(:checked):before {
+  background: var(--ink);
+}
+:root[data-custom-panels] :is(.primary, .toggle:checked) {
+  border-color: var(--line);
+  box-shadow: 0 0 0 1px var(--ring);
 }

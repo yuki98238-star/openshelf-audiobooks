@@ -28,13 +28,21 @@ pub fn validate_preferences(p: &Preferences) -> Result<()> {
     {
         return Err(AppError::invalid("Invalid player preferences."));
     }
-    if p.appearance.accents.iter().any(|(theme, color)| {
-        !matches!(theme.as_str(), "obsidian" | "light" | "sepia")
-            || color.len() != 7
-            || !color.starts_with('#')
-            || !color.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
-    }) {
-        return Err(AppError::invalid("Choose a valid six-digit accent color."));
+    let valid_theme = |theme: &str| matches!(theme, "obsidian" | "light" | "sepia");
+    let valid_color = |color: &str| {
+        color.len() == 7
+            && color.starts_with('#')
+            && color.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
+    };
+    if p.appearance
+        .accents
+        .iter()
+        .any(|(theme, color)| !valid_theme(theme) || !valid_color(color))
+        || p.appearance.colors.iter().any(|(theme, colors)| {
+            !valid_theme(theme) || colors.values().any(|color| !valid_color(color))
+        })
+    {
+        return Err(AppError::invalid("Choose a valid six-digit theme color."));
     }
     crate::desktop::bindings(p)?;
     Ok(())
@@ -552,6 +560,7 @@ mod tests {
         };
         l.preferences = serde_json::from_str(r#"{"theme":"sepia","volume":0.4}"#).unwrap();
         assert!(l.preferences.appearance.accents.is_empty());
+        assert!(l.preferences.appearance.colors.is_empty());
         assert!(matches!(
             l.preferences.appearance.text_size,
             TextSize::Standard
@@ -562,12 +571,32 @@ mod tests {
             .appearance
             .accents
             .insert("sepia".into(), "#875Fb1".into());
+        l.preferences.appearance.colors.insert(
+            "obsidian".into(),
+            BTreeMap::from([
+                (ColorRole::Background, "#0a001B".into()),
+                (ColorRole::Panels, "#120C20".into()),
+                (ColorRole::Sidebar, "#111222".into()),
+                (ColorRole::Player, "#223344".into()),
+                (ColorRole::Text, "#FFFBDD".into()),
+                (ColorRole::Secondary, "#CCCFFF".into()),
+            ]),
+        );
         let restored = parse(&export(l.clone(), ExportKind::Backup).unwrap()).unwrap();
         let p = restored.preferences;
         assert_eq!(p.volume, 0.4);
         assert!(p.appearance.high_contrast);
         assert!(matches!(p.appearance.text_size, TextSize::Larger));
         assert_eq!(p.appearance.accents["sepia"], "#875Fb1");
+        assert_eq!(p.appearance.colors, l.preferences.appearance.colors);
+        let legacy: Appearance =
+            serde_json::from_str(r##"{"accents":{"light":"#235678"}}"##).unwrap();
+        assert!(legacy.colors.is_empty());
+        assert_eq!(legacy.accents["light"], "#235678");
+        assert!(serde_json::from_str::<Appearance>(
+            r##"{"colors":{"light":{"unknown":"#123456"}}}"##
+        )
+        .is_err());
         for (theme, color) in [
             ("light", "red"),
             ("sepia", "#333333;"),
@@ -581,6 +610,16 @@ mod tests {
             assert!(validate_preferences(&l.preferences).is_err());
             assert!(parse(&export(l.clone(), ExportKind::Backup).unwrap()).is_err());
             l.preferences.appearance.accents.remove(theme);
+            let mut invalid = l.clone();
+            invalid
+                .preferences
+                .appearance
+                .colors
+                .entry(theme.into())
+                .or_default()
+                .insert(ColorRole::Text, color.into());
+            assert!(validate_preferences(&invalid.preferences).is_err());
+            assert!(parse(&export(invalid, ExportKind::Backup).unwrap()).is_err());
         }
     }
 

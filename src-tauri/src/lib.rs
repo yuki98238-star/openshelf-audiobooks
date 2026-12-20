@@ -11,6 +11,8 @@ pub mod librivox;
 pub mod media_proxy;
 pub mod models;
 pub mod storage;
+#[cfg(target_os = "linux")]
+mod voice;
 use std::sync::Arc;
 use tauri::Manager;
 use tokio::sync::{Mutex, RwLock};
@@ -23,6 +25,8 @@ pub struct Services {
     pub search_cancel: Mutex<tokio_util::sync::CancellationToken>,
     pub media_token: String,
     pub media_origin: RwLock<String>,
+    #[cfg(target_os = "linux")]
+    voice: voice::Cache,
 }
 impl Services {
     pub async fn open(root: std::path::PathBuf) -> error::Result<Arc<Self>> {
@@ -39,6 +43,8 @@ impl Services {
             search_cancel: Mutex::new(tokio_util::sync::CancellationToken::new()),
             media_token: uuid::Uuid::new_v4().to_string(),
             media_origin: RwLock::new(String::new()),
+            #[cfg(target_os = "linux")]
+            voice: Default::default(),
         });
         *services.media_origin.write().await = media_proxy::start(services.clone()).await?;
         Ok(services)
