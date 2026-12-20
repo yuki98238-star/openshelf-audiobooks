@@ -4,13 +4,13 @@ Use a clean checkout, stable Rust, Node.js 22.12 or newer and [Tauri’s platfor
 
 ## Verify a download
 
-Download the package and [SHA256SUMS](https://github.com/yuki98238-star/openshelf-audiobooks/releases/download/v0.2.0/SHA256SUMS) into the same directory. Run the command for your operating system there. Compare the output with the entry for that exact filename. If it differs, discard the file. A checksum detects corruption. It does not authenticate the publisher.
+Download the package and [SHA256SUMS](https://github.com/yuki98238-star/openshelf-audiobooks/releases/download/v0.3.0/SHA256SUMS) into the same directory. Run the command for your operating system there. Compare the output with the entry for that exact filename. If it differs, discard the file. A checksum detects corruption. It does not authenticate the publisher.
 
 | System | Command |
 | --- | --- |
 | Linux | `sha256sum --check --ignore-missing SHA256SUMS` |
-| macOS | `shasum -a 256 OpenShelf-Audiobooks-0.2.0-macos-universal.dmg` |
-| Windows PowerShell | `Get-FileHash .\OpenShelf-Audiobooks-0.2.0-windows-x64-setup.exe -Algorithm SHA256` |
+| macOS | `shasum -a 256 OpenShelf-Audiobooks-0.3.0-macos-universal.dmg` |
+| Windows PowerShell | `Get-FileHash .\OpenShelf-Audiobooks-0.3.0-windows-x64-setup.exe -Algorithm SHA256` |
 
 ## Fedora, Debian and AppImage
 
@@ -23,7 +23,7 @@ scripts/build-appimage.sh
 
 The output goes under `src-tauri/target/release/bundle/`. Use the [AppImage build script](../scripts/build-appimage.sh) after the native build. It sets `NO_STRIP` so linuxdeploy’s older strip utility leaves modern ELF sections intact. It enables extraction during packaging so the build does not depend on FUSE mounts.
 
-On Fedora the script locates the 64-bit plugins and the scanner in separate system directories, includes the WebKit GPU helper when present and filters out the i686 GIO module on multilib hosts. The temporary tools exist only for that invocation. The [final packaging step](../scripts/finish-appimage.sh) keeps the host Wayland libraries together with the host’s graphics driver. The initial and final images share the same AppImage runtime.
+On Fedora the script locates the 64-bit plugins and the scanner in separate system directories, includes the WebKit GPU helper when present and filters out the i686 GIO module on multilib hosts. The temporary tools exist only for that invocation. The [final packaging step](../scripts/finish-appimage.sh) keeps the host Wayland libraries together with the host’s graphics driver. It restores read and traversal permissions on the extracted payload before repacking, so users other than the builder can run it. The initial and final images share the same AppImage runtime.
 
 Build the public AppImage on the oldest supported system. The [Tauri AppImage guidance](https://v2.tauri.app/distribute/appimage/) explains the glibc constraint. For this version the public build uses Ubuntu 24.04. A local build on Fedora 45 can require glibc 2.44 through WebKit and other bundled libraries. For RPM, express the minimum glibc ABI using `libc.so.6(GLIBC_2.39)(64bit)`. The Tauri RPM packager treats a version expression in the dependency list as a literal name.
 
@@ -44,9 +44,10 @@ The Flatpak build changes the embedded identifier. Build the standard binary aga
 
 ## Windows and macOS
 
-On a Windows x64 host with the MSVC toolchain, create the NSIS installer.
+On a Windows x64 host with the MSVC toolchain, run the tests and create the NSIS installer. The [build script](../src-tauri/build.rs) embeds the Common Controls v6 dependency for the application and the library test executable. This avoids a [Windows startup failure in Tauri tests](https://github.com/tauri-apps/tauri/issues/11028) when native dialogs are linked.
 
 ```powershell
+cargo test --manifest-path src-tauri/Cargo.toml --locked
 npm run tauri -- build --ci --bundles nsis -- --locked
 ```
 

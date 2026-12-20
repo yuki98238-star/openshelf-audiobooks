@@ -43,16 +43,16 @@ Start with **Settings → Theme customization**. Give Obsidian Dark, Crisp Light
 >
 > **Audio playback is untested and unverified on Windows and macOS.** The [validation report](docs/native-validation.md) lists automated checks separately from live listening tests.
 
-While 0.3.0 packages are being verified, the installers below are for 0.2.0. Choose one package from the [latest release](https://github.com/yuki98238-star/openshelf-audiobooks/releases/latest). The release includes SHA-256 checksums for verifying your download.
+Choose one package from the [latest release](https://github.com/yuki98238-star/openshelf-audiobooks/releases/latest). The release includes SHA-256 checksums for verifying your download.
 
 | Platform | Package | Installation |
 | --- | --- | --- |
-| Fedora Linux, x86-64 | [RPM](https://github.com/yuki98238-star/openshelf-audiobooks/releases/download/v0.2.0/openshelf-audiobooks-0.2.0-1.x86_64.rpm) | Open the RPM in Discover or use DNF. |
-| Debian 13 or later, amd64 | [DEB](https://github.com/yuki98238-star/openshelf-audiobooks/releases/download/v0.2.0/openshelf-audiobooks_0.2.0_amd64.deb) | Open the DEB in your package manager or use APT. |
-| Linux with Flatpak, x86-64 | [Flatpak](https://github.com/yuki98238-star/openshelf-audiobooks/releases/download/v0.2.0/OpenShelf-Audiobooks-0.2.0-x86_64.flatpak) | Install the single-file bundle. It uses GNOME 50 and keeps its own library. |
-| Linux with glibc 2.39 or newer, x86-64 | [AppImage](https://github.com/yuki98238-star/openshelf-audiobooks/releases/download/v0.2.0/OpenShelf-Audiobooks-0.2.0-x86_64.AppImage) | Mark the file executable and run it directly. Requires X11 or XWayland. |
-| Windows, x64 | [EXE](https://github.com/yuki98238-star/openshelf-audiobooks/releases/download/v0.2.0/OpenShelf-Audiobooks-0.2.0-windows-x64-setup.exe) | Run the setup program. OpenShelf uses WebView2. |
-| macOS 12 or later, Intel and Apple silicon | [Universal DMG](https://github.com/yuki98238-star/openshelf-audiobooks/releases/download/v0.2.0/OpenShelf-Audiobooks-0.2.0-macos-universal.dmg) | Open the disk image and drag OpenShelf Audiobooks to Applications. |
+| Fedora Linux, x86-64 | [RPM](https://github.com/yuki98238-star/openshelf-audiobooks/releases/download/v0.3.0/openshelf-audiobooks-0.3.0-1.x86_64.rpm) | Open the RPM in Discover or use DNF. |
+| Debian 13 or later, amd64 | [DEB](https://github.com/yuki98238-star/openshelf-audiobooks/releases/download/v0.3.0/openshelf-audiobooks_0.3.0_amd64.deb) | Open the DEB in your package manager or use APT. |
+| Linux with Flatpak, x86-64 | [Flatpak](https://github.com/yuki98238-star/openshelf-audiobooks/releases/download/v0.3.0/OpenShelf-Audiobooks-0.3.0-x86_64.flatpak) | Install the single-file bundle. It uses GNOME 50 and keeps its own library. |
+| Linux with glibc 2.39 or newer, x86-64 | [AppImage](https://github.com/yuki98238-star/openshelf-audiobooks/releases/download/v0.3.0/OpenShelf-Audiobooks-0.3.0-x86_64.AppImage) | Mark the file executable and run it directly. Requires X11 or XWayland. |
+| Windows, x64 | [EXE](https://github.com/yuki98238-star/openshelf-audiobooks/releases/download/v0.3.0/OpenShelf-Audiobooks-0.3.0-windows-x64-setup.exe) | Run the setup program. OpenShelf uses WebView2. |
+| macOS 12 or later, Intel and Apple silicon | [Universal DMG](https://github.com/yuki98238-star/openshelf-audiobooks/releases/download/v0.3.0/OpenShelf-Audiobooks-0.3.0-macos-universal.dmg) | Open the disk image and drag OpenShelf Audiobooks to Applications. |
 
 The Windows installer and Linux packages are unsigned. The Mac build uses an [ad hoc signature](https://v2.tauri.app/distribute/sign/macos/) and is not notarized. Your system may show a warning or block installation. Only use files you trust. [Verify your download](docs/packaging.md#verify-a-download) against the release checksums.
 
@@ -63,38 +63,48 @@ From the directory containing your download, run **only the commands for your pa
 **Fedora**
 
 ```sh
-sudo dnf install ./openshelf-audiobooks-0.2.0-1.x86_64.rpm
+sudo dnf install ./openshelf-audiobooks-0.3.0-1.x86_64.rpm
 ```
 
 **Debian**
 
 ```sh
-sudo apt install ./openshelf-audiobooks_0.2.0_amd64.deb
+sudo apt install ./openshelf-audiobooks_0.3.0_amd64.deb
 ```
 
 **Flatpak**
 
 ```sh
-flatpak install --user ./OpenShelf-Audiobooks-0.2.0-x86_64.flatpak
+flatpak install --user ./OpenShelf-Audiobooks-0.3.0-x86_64.flatpak
 flatpak run io.github.yuki98238_star.OpenShelf
 ```
 
 **AppImage**
 
 ```sh
-chmod +x OpenShelf-Audiobooks-0.2.0-x86_64.AppImage
-./OpenShelf-Audiobooks-0.2.0-x86_64.AppImage
+chmod +x OpenShelf-Audiobooks-0.3.0-x86_64.AppImage
+./OpenShelf-Audiobooks-0.3.0-x86_64.AppImage
 ```
 
 If FUSE cannot mount the AppImage, run it in extraction mode.
 
 ```sh
-./OpenShelf-Audiobooks-0.2.0-x86_64.AppImage --appimage-extract-and-run
+./OpenShelf-Audiobooks-0.3.0-x86_64.AppImage --appimage-extract-and-run
 ```
 
 ## Screenshots
 
 Captured in the native Linux app using an isolated library. Select an image for a closer look.
+
+### Choose a theme
+
+These views show the same paused chapter of *The Art of War*. Use **Change theme** in the title bar to switch while listening. Choose **Customize theme** to open the full settings.
+
+| Obsidian Dark | Crisp Light | Warm Sepia |
+| --- | --- | --- |
+| [![Dark navy chapter list with a blue selection](docs/images/theme-obsidian.png)](docs/images/theme-obsidian.png) | [![Pale chapter list with dark text and blue controls](docs/images/theme-light.png)](docs/images/theme-light.png) | [![Cream chapter list with brown text and copper controls](docs/images/theme-sepia.png)](docs/images/theme-sepia.png) |
+
+Pick a swatch or enter a six-digit color such as `#9964F7`. Press **Enter** to save it or **Escape** to cancel the preview. **Theme default** clears only the current accent. **Reset appearance** restores the original theme and display settings. Choose **Undo reset** to bring them back before making another change.
 
 ### Compare recordings
 
@@ -150,4 +160,4 @@ Accessibility feedback and contributions are welcome. See [how to contribute](CO
 
 ## License and credits
 
-OpenShelf’s code is available under the [MIT License](LICENSE). Third-party software, fonts, icons, and cover art retain their own terms. [Bundled notices](public/licenses/) include DM Sans, Source Serif 4, Lucide, and Tauri. The [dependency notices archive](https://github.com/yuki98238-star/openshelf-audiobooks/releases/download/v0.2.0/OpenShelf-Audiobooks-0.2.0-notices.zip) includes Rust licenses and source links. The landscape and genre illustrations are original generated interface artwork. The software license does not change the public-domain status of LibriVox books and recordings.
+OpenShelf’s code is available under the [MIT License](LICENSE). Third-party software, fonts, icons, and cover art retain their own terms. [Bundled notices](public/licenses/) include DM Sans, Source Serif 4, Lucide, and Tauri. The [dependency notices archive](https://github.com/yuki98238-star/openshelf-audiobooks/releases/download/v0.3.0/OpenShelf-Audiobooks-0.3.0-notices.zip) includes Rust licenses and source links. The landscape and genre illustrations are original generated interface artwork. The software license does not change the public-domain status of LibriVox books and recordings.

@@ -2,7 +2,7 @@
 
 ## OpenShelf 0.3.0 · 20 December 2026
 
-These are the local checks for 0.3.0. The [published 0.2.0 packages](#published-020-packages) have a separate test record below.
+These checks cover [OpenShelf 0.3.0](https://github.com/yuki98238-star/openshelf-audiobooks/releases/tag/v0.3.0). The [published 0.2.0 packages](#published-020-packages) have a separate test record below.
 
 ### Fedora 45 KDE Plasma
 
@@ -17,17 +17,34 @@ The release executable ran under WebKitGTK with disposable XDG directories and a
 
 The [native theme test](../tests/native_appearance.py) opens the customization section from the title bar during muted offline playback, confirms the clock advances on the same source, changes each theme’s accent, checks invalid input, resets and undoes changes, then closes and reopens the application. The largest font passed layout checks at 1040 × 700. The color tests exercise 216 points on an RGB grid and six preset colors against six surfaces in all three themes at both contrast levels. The picker test sends input and change events to the native webview. It does not operate each system’s color dialog.
 
+A separate test sent 21 consecutive changes across all three themes. A restart preserved the final colors, size and contrast. Comparing the library before and after showed no changes to saved books, progress, bookmarks, shelves, queue or listening preferences.
+
 ### Automated checks and limits
 
 Rustfmt, Linux Cargo check, Clippy with warnings denied, 24 Rust tests, Prettier, 14 JavaScript tests and the Vite and Linux release builds passed. The tests cover two-second search spacing, HTTP 429 recovery, protected range requests, partial transfer restart, repeated upgrades from distinct version 1 snapshots, backup validation, Markdown and JSON note exports, listening rules and text contrast across themes. Contrast token checks alone cannot establish WCAG conformance. Screen readers, global shortcut registration, tray behavior, notifications and native backup dialogs still need interactive checks.
 
-The Rust code passed a cross-target Cargo check for Windows x64 MSVC. The Fedora host did not link or launch a Windows or macOS build. Live audio was tested only on Fedora.
+Live audio testing was limited to Fedora. The Windows and macOS checks run on hosted machines and do not verify playback.
 
 The optional `tests/native_ui.py` regression check requires the Linux release binary, a separate session bus and a Tauri driver on port 4446. Give both the driver and the test the same isolated XDG directories. Set `XDG_DATA_HOME` to a disposable directory under `test-results`, such as `test-results/qa/data`, using its absolute path. Populate `org.folio.audiobooks` there with a paused book, a completed download and cached recommendations with local artwork paths in the test profile. The test changes preferences, progress and notes. Never point it at an active library.
 
+### Fedora packaging and display scaling
+
+- **Fedora AppImage.** A local Fedora build ran in extraction mode under XWayland. At 145% display scaling the smallest 1040 × 700 window exposed only 717 × 482 CSS pixels. The revised layout kept Close, Settings and Play reachable at the largest text size. The theme test checked every sidebar page and Now Playing for horizontal overflow. WebDriver keyboard actions verified Escape to cancel a color preview, Enter to save, Tab for visible focus and Space to change size and contrast without starting playback.
+- **Flatpak.** Installed the bundle in a temporary user repository, checked its shared libraries and launched it under GNOME Platform 50 with a disposable data directory. Saved the Lagoon accent, streamed *The Art of War*, measured nonzero audio on a temporary sink and downloaded one 4,055,167-byte chapter. Reopening in offline mode restored the color and played the downloaded chapter.
+
+### Release packages
+
+Before and after publication, [the release check](../scripts/check-release.py) compared all six installers, the notices archive and `SHA256SUMS` with GitHub’s reported file names, upload states, sizes and SHA-256 digests. All eight matched.
+
+The [desktop build](https://github.com/yuki98238-star/openshelf-audiobooks/actions/runs/50596768889) and the Fedora Flatpak use [the same revision](https://github.com/yuki98238-star/openshelf-audiobooks/commit/80aa3fa25849907124365d4fa9d8e0bebc6303f3). All three builds passed 14 JavaScript tests. Linux and macOS each passed 24 Rust tests. Windows passed 23, with one Unix-only symlink test excluded.
+
+- **Linux.** The [Fedora 44 and Debian 13 checks](https://github.com/yuki98238-star/openshelf-audiobooks/actions/runs/50597613699) verified each draft package against its expected SHA-256 digest. DNF and APT installed them in clean containers. Desktop entries, shared libraries, MP3 decoding, playback, audio conversion and automatic sink plugins passed inspection. The executables extracted from the RPM, DEB and Ubuntu-built AppImage each passed the native appearance test on Fedora 45, including offline playback and a restart. The public AppImage was tested in extraction mode.
+- **Windows x64.** A [fresh Windows runner](https://github.com/yuki98238-star/openshelf-audiobooks/actions/runs/50597531292) installed the NSIS package, opened a responsive OpenShelf window and confirmed a clean exit. The installer and installed executable matched the hashes from local inspection.
+- **macOS.** A [fresh Intel Mac runner](https://github.com/yuki98238-star/openshelf-audiobooks/actions/runs/50597781920) verified the disk image, copied out the application, checked its ad hoc signature and confirmed through AppKit that it finished launching. The DMG hash matched the release copy. Apple’s `lipo` and LLVM both found Intel and Apple silicon code. The app reports version 0.3.0 and macOS 12.0 as the minimum. Apple silicon launch and Gatekeeper behavior after downloading in a browser remain untested.
+
 ## Published 0.2.0 packages
 
-These checks ran on 15 December 2026. The [download page](https://github.com/yuki98238-star/openshelf-audiobooks/releases/latest) includes SHA-256 digests for the distributed packages. Linux audio tests used muted playback and checked the media clock. They do not establish audible output or screen reader compatibility.
+These checks ran on 15 December 2026. The [0.2.0 download page](https://github.com/yuki98238-star/openshelf-audiobooks/releases/tag/v0.2.0) includes SHA-256 digests for the distributed packages. Linux audio tests used muted playback and checked the media clock. They do not establish audible output or screen reader compatibility.
 
 ### Linux
 
