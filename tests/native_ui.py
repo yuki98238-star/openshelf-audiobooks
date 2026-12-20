@@ -45,8 +45,8 @@ def run():
                         ('bookmarks','Bookmarks'),('history','History')]:
         activate('[data-route="'+route+'"]')
         wait_for("document.querySelector('main').dataset.route==='"+route+"'")
-        assert js("return document.querySelector('main').scrollWidth<=document.querySelector('main').clientWidth")
         time.sleep(.4)
+        assert js("return document.querySelector('main').scrollWidth<=document.querySelector('main').clientWidth"), route
         screenshot(name+'.png')
     activate('#navigate-back')
     assert js("return document.querySelector('main').dataset.route") == 'bookmarks'

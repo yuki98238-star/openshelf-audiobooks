@@ -2772,3 +2772,113 @@ main:focus-visible {
   width: 100%;
   margin: 0;
 }
+
+/* A scaled desktop can leave substantially less space than the window size. */
+#global-search,
+#titlebar,
+:is(.list-view, .as-list) .card-copy {
+  min-width: 0;
+}
+#sidebar {
+  overflow-y: auto;
+}
+.appearance .palettes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 178px), 1fr));
+}
+@media (max-width: 960px) {
+  :root {
+    --cols: 3;
+    --pad: 16px;
+  }
+  #connection-label {
+    display: none;
+  }
+  #titlebar {
+    gap: 6px;
+    padding-inline: 9px;
+  }
+  #global-search {
+    padding-left: 9px;
+    gap: 5px;
+    flex: 1 1 auto;
+  }
+  .drag-space {
+    flex: 0 1 30px;
+    min-width: 12px;
+  }
+  .settings-section {
+    padding: 18px;
+  }
+  .download-info,
+  .bookmark-info {
+    flex-basis: calc(100% - 90px);
+  }
+  .appearance-header,
+  .settings-row,
+  .download-row,
+  .bookmark-row {
+    flex-wrap: wrap;
+  }
+  .appearance .palettes,
+  .appearance-options,
+  .key-grid {
+    grid-template-columns: 1fr;
+  }
+  :is(.list-view, .as-list) .card-copy {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 10px;
+  }
+  :is(.list-view, .as-list) .progress-bar {
+    grid-column: 1;
+    grid-row: 3;
+    margin-top: 5px;
+  }
+  :is(.list-view, .as-list) .book-meta {
+    grid-column: 2;
+  }
+  #player {
+    padding-inline: 12px;
+    gap: 9px;
+    grid-template-columns: minmax(0, 1fr) minmax(236px, 35vw) minmax(251px, 1fr);
+  }
+  .player-tools #volume {
+    flex: 0 1 64px;
+    min-width: 38px;
+  }
+  .playback {
+    gap: 7px;
+  }
+  .hero .art-button,
+  .detail-header > .cover {
+    width: 132px;
+  }
+  .hero-controls {
+    flex-wrap: wrap;
+  }
+}
+@media (max-height: 610px) {
+  :root {
+    --bar: 54px;
+  }
+  :root[data-text-size='larger'] {
+    --player: 96px;
+  }
+  #sidebar {
+    padding-bottom: 6px;
+  }
+  #sidebar .side-shelf,
+  #sidebar nav h2 {
+    display: none;
+  }
+  #sidebar nav button {
+    min-height: 36px;
+  }
+  #sidebar nav {
+    gap: 2px;
+    padding-top: 3px;
+  }
+  .rail #sidebar nav button:nth-of-type(4) {
+    margin-top: 0;
+  }
+}

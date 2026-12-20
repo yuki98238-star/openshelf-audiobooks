@@ -29,6 +29,15 @@ def check_width(route):
     result = js("""return [...document.querySelectorAll('main,#sidebar,#titlebar,#player,.appearance,.appearance-options,.key-grid,.palette,.settings-row,.segments')].filter(n=>n.scrollWidth > n.clientWidth+1).map(n=>[n.id || n.className,n.scrollWidth-n.clientWidth])""")
     print(route, 'overflow', result)
     assert not result, result
+    # XWayland can report a smaller CSS viewport than the window size. Check
+    # reachability as well as horizontal overflow on scaled desktops.
+    assert js("""return ['#window-close', '#sidebar [data-route=settings]', '#play-pause']
+        .every(selector => {
+            const element = document.querySelector(selector);
+            const rect = element.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0 &&
+                element.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+        })"""), route
 
 
 def close(pid):
