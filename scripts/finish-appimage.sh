@@ -17,6 +17,11 @@ test -x "$app/usr/lib/gstreamer1.0/gstreamer-1.0/gst-plugin-scanner"
 # Mesa on a newer host can require Wayland symbols missing in the build
 # distro's libraries. Load the system Wayland stack with its graphics driver.
 find "$app/usr/lib" -name 'libwayland-*.so*' -delete
+# Extraction can leave directories private to the build user. Normalize only
+# the temporary payload, preserving which files are executable and never
+# following symlinks to host libraries. Keep appimagetool's checks enabled.
+chmod -R a+rX,go-w -- "$app"
+test -x "$app/AppRun"
 offset=$("$source_image" --appimage-offset)
 [[ "$offset" =~ ^[0-9]+$ && "$offset" -gt 0 ]]
 head -c "$offset" "$source_image" > runtime
